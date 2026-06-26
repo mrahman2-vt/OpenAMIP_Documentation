@@ -1,0 +1,2034 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OpenAMIP 互動式圖解字典</title>
+    <!-- Tailwind CSS for Styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Mermaid.js for Diagrams -->
+    <script src="https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&family=JetBrains+Mono&display=swap');
+        
+        /* 基礎佈局修正 */
+        html, body { height: 100vh; margin: 0; padding: 0; overflow: hidden; }
+        body { font-family: 'Inter', sans-serif; background-color: #020617; color: #e2e8f0; display: flex; flex-direction: column; }
+        
+        .mono { font-family: 'JetBrains Mono', monospace; }
+        
+        /* 圖表與互動樣式 */
+        .mermaid svg { max-width: none !important; height: auto !important; }
+        .messageText { cursor: pointer; }
+        .hover-text-right { fill: #60a5fa !important; font-weight: bold !important; transition: fill 0.2s; }
+        .hover-text-left { fill: #34d399 !important; font-weight: bold !important; transition: fill 0.2s; }
+        /* 捲動條優化 (讓它變得明顯) */
+        .custom-scrollbar::-webkit-scrollbar { width: 10px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: #0f172a; border-radius: 5px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { 
+            background: #334155; 
+            border-radius: 5px; 
+            border: 2px solid #0f172a;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #475569; }
+
+        /* 動畫效果 */
+        .fade-in-right { animation: fadeInRight 0.4s ease-out; }
+        @keyframes fadeInRight {
+            from { opacity: 0; transform: translateX(20px); }
+            to { opacity: 1; transform: translateX(0); }
+        }
+    
+        /* Markdown 渲染樣式 */
+        .markdown-body ul { list-style-type: disc; padding-left: 1.5em; margin-top: 0.5em; margin-bottom: 0.5em; }
+        .markdown-body ol { list-style-type: decimal; padding-left: 1.5em; margin-top: 0.5em; margin-bottom: 0.5em; }
+        .markdown-body li { margin-bottom: 0.25em; }
+        .markdown-body p:last-child { margin-bottom: 0; }
+        .markdown-body p { margin-bottom: 0.5em; }
+        .markdown-body code { background-color: rgba(0,0,0,0.5); border: 1px solid rgba(255,255,255,0.1); padding: 0.1em 0.3em; border-radius: 0.25em; font-family: 'JetBrains Mono', monospace; color: #38bdf8; font-size: 0.9em; }
+        .markdown-body strong { color: #f8fafc; font-weight: 700; }
+
+        /* 時序圖訊息線懸浮與流光跑馬燈動畫 */
+        .hover-flow-line-right {
+            stroke: #60a5fa !important;
+            stroke-width: 2px !important;
+            transition: stroke 0.2s, stroke-width 0.2s;
+        }
+        
+        .hover-flow-line-left {
+            stroke: #34d399 !important;
+            stroke-width: 2px !important;
+            transition: stroke 0.2s, stroke-width 0.2s;
+        }
+        
+        @keyframes flowLaser {
+            from { stroke-dashoffset: 400px; }
+            to { stroke-dashoffset: 0px; }
+        }
+        
+        .active-flow-line-right {
+            stroke: #38bdf8 !important; /* 亮青藍單色，保證不消失 */
+            stroke-width: 4px !important;
+            stroke-dasharray: 100, 300 !important; /* 100px 實線發光體，300px 空白，呈現流星感 */
+            stroke-linecap: round !important; /* 圓潤的光頭 */
+            filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.9)) !important; /* 強烈霓虹發光，自帶漸層暈影 */
+            animation: flowLaser 1s linear infinite !important;
+        }
+        
+        .active-flow-line-left {
+            stroke: #10b981 !important;
+            stroke-width: 4px !important;
+            stroke-dasharray: 100, 300 !important;
+            stroke-linecap: round !important;
+            filter: drop-shadow(0 0 6px rgba(16, 185, 129, 0.9)) !important;
+            animation: flowLaser 1s linear infinite !important;
+        }
+
+        /* 點選時文字高亮 */
+        .active-text-right {
+            fill: #38bdf8 !important;
+            font-weight: 900 !important;
+            filter: drop-shadow(0 0 4px rgba(56, 189, 248, 0.8)) !important;
+        }
+        
+        .active-text-left {
+            fill: #10b981 !important;
+            font-weight: 900 !important;
+            filter: drop-shadow(0 0 4px rgba(16, 185, 129, 0.8)) !important;
+        }
+    </style>
+    <!-- Marked.js for Markdown parsing -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+</head>
+<body class="bg-slate-950 text-slate-200">
+
+    <!-- Loading / Error Mask -->
+    <div id="status-mask" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950 transition-opacity duration-500">
+        <div class="text-center">
+            <div id="status-spinner" class="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500 mx-auto mb-4"></div>
+            <p id="status-text" class="text-slate-400 font-medium">正在載入 OpenAMIP 字典...</p>
+        </div>
+    </div>
+
+    <!-- Header (不捲動) -->
+    <header class="bg-slate-900 border-b border-slate-800 p-4 flex justify-between items-center shadow-2xl shrink-0 z-20">
+        <div class="flex items-center gap-3">
+            <div class="bg-blue-600 p-2 rounded-lg text-white font-bold shadow-lg shadow-blue-900/30 text-sm">AMIP</div>
+            <h1 class="text-xl font-bold tracking-tight text-slate-100">OpenAMIP <span class="text-blue-400 font-black">互動式圖解字典</span></h1>
+        </div>
+
+        <!-- 右側控制區：下拉選單在左，切換按鈕在右 -->
+        <div class="flex items-center gap-6">
+            <div id="scenario-select-container" class="flex items-center gap-4 hidden">
+                <span class="text-sm text-slate-400 font-medium">場景切換:</span>
+                <select id="scenario-select" class="bg-slate-800 border border-slate-700 text-slate-200 rounded-lg px-4 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm cursor-pointer hover:bg-slate-700 transition-all outline-none">
+                    <option value="combined">完整 OpenAMIP 通訊流程範例 (Section 2.8)</option>
+                </select>
+            </div>
+
+            <div class="flex bg-slate-950 p-1 rounded-xl border border-slate-800">
+                <button id="btn-list-mode" class="px-4 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 text-white bg-blue-600 shadow-md">
+                    指令列表模式
+                </button>
+                <button id="btn-chart-mode" class="px-4 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 text-slate-400 hover:text-white hover:bg-slate-900/50">
+                    時序圖模式
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content (佈局核心) -->
+    <main class="flex-1 flex min-h-0">
+        <!-- 左側：展示區 (獨立捲動) -->
+        <div class="flex-1 bg-slate-950 p-10 overflow-auto relative flex flex-col items-center custom-scrollbar">
+            
+            <!-- 1. 指令列表視圖 (預設顯示) -->
+            <div id="list-view-container" class="w-full max-w-5xl flex flex-col gap-6">
+                <!-- 搜尋列 -->
+                <div class="relative w-full">
+                    <span class="absolute inset-y-0 left-0 flex items-center pl-4 text-slate-500">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                        </svg>
+                    </span>
+                    <input type="text" id="command-search" placeholder="搜尋指令代號 (如 H)、中英文名稱或用途描述..." class="w-full bg-slate-900 border border-slate-800 text-slate-200 rounded-xl pl-12 pr-4 py-3 focus:outline-none focus:border-blue-500/50 focus:ring-1 focus:ring-blue-500/50 text-sm shadow-lg transition-all" />
+                </div>
+                
+                <!-- 分組列表 -->
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 mt-2">
+                    <!-- Modem to ACU (M ➔ A) -->
+                    <div class="flex flex-col gap-4">
+                        <h3 class="text-sm font-black text-blue-400 tracking-wider flex items-center gap-2 border-b border-slate-900 pb-2">
+                            <span class="px-2 py-0.5 rounded bg-blue-950/50 text-[10px] border border-blue-500/20 font-bold">M ➔ A</span>
+                            Modem ➔ ACU (數據機指令)
+                        </h3>
+                        <div id="m-to-a-list" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <!-- JS 動態生成 -->
+                        </div>
+                    </div>
+
+                    <!-- ACU to Modem (A ➔ M) -->
+                    <div class="flex flex-col gap-4">
+                        <h3 class="text-sm font-black text-emerald-400 tracking-wider flex items-center gap-2 border-b border-slate-900 pb-2">
+                            <span class="px-2 py-0.5 rounded bg-emerald-950/50 text-[10px] border border-emerald-500/20 font-bold">A ➔ M</span>
+                            ACU ➔ Modem (天線回報)
+                        </h3>
+                        <div id="a-to-m-list" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <!-- JS 動態生成 -->
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- 無搜尋結果提示 -->
+                <div id="no-results" class="hidden text-center py-20 text-slate-500 italic">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-12 w-12 mx-auto text-slate-600 mb-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    沒有符合關鍵字的指令
+                </div>
+            </div>
+
+            <!-- 2. 時序圖視圖 (預設隱藏) -->
+            <div id="chart-view-container" class="w-full py-6 hidden overflow-x-auto custom-scrollbar flex flex-col items-center">
+                <div id="mermaid-container" class="mermaid w-max min-w-full"></div>
+            </div>
+            
+            <!-- Tooltip (時序圖專用浮動提示) -->
+            <div id="tooltip" class="fixed hidden bg-blue-600 text-white px-3 py-2 rounded shadow-2xl text-xs z-50 pointer-events-none transform -translate-x-1/2 -translate-y-full mb-3">
+                <div id="tooltip-text" class="font-bold"></div>
+            </div>
+        </div>
+
+        <!-- 右側：詳解區 (獨立捲動) -->
+        <aside id="sidebar" class="w-[500px] bg-slate-900 border-l border-slate-800 flex flex-col shadow-2xl shrink-0 overflow-y-auto custom-scrollbar">
+            <!-- 初始歡迎畫面 -->
+            <div id="welcome-msg" class="flex-1 flex flex-col items-center justify-center text-slate-500 text-center italic p-12">
+                <div class="w-20 h-20 bg-slate-800/50 rounded-full flex items-center justify-center mb-8 border border-slate-700">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-10 h-10 text-blue-500/50" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M15 15l-2 5L9 9l11 4-5 2zm0 0l5 5M7.188 2.239l.777 2.897M5.136 7.965l-2.898-.777M13.95 4.05l-2.122 2.122m-5.657 5.656l-2.12 2.122" /></svg>
+                </div>
+                <p class="text-xl font-medium text-slate-400 not-italic mb-2">準備就緒</p>
+                <p id="welcome-text" class="leading-relaxed text-sm">請點擊左側的<span class="text-blue-400 font-bold">指令卡片</span><br>或切換至<span class="text-blue-400 font-bold">時序圖模式</span>以展開詳細技術規格</p>
+            </div>
+            
+            <!-- 詳細內容面板 -->
+            <div id="details-pane" class="hidden p-10 fade-in-right">
+                <div id="detail-tag-container" class="flex items-center gap-3 text-blue-500 mb-3 font-black tracking-widest text-[11px]">
+                    <span id="detail-tag-line" class="w-10 h-[2px] bg-blue-500"></span>
+                    TECHNICAL DATA SHEET
+                </div>
+                <h2 id="detail-title" class="text-4xl font-black mb-10 leading-tight tracking-tighter text-slate-50"></h2>
+                
+                <div class="space-y-12">
+                    <section>
+                        <h3 class="text-slate-500 text-[12px] font-black uppercase mb-5 tracking-[0.25em] flex items-center gap-3">
+                            <span id="detail-usage-dot" class="w-2 h-2 bg-blue-500 rounded-full shadow-[0_0_8px_rgba(59,130,246,0.5)]"></span>
+                            用途 (標準規範)
+                        </h3>
+                        <div id="detail-usage" class="markdown-body text-slate-200 leading-relaxed bg-slate-800/40 p-6 rounded-2xl border border-slate-700/50 text-[15px] shadow-inner"></div>
+                    </section>
+
+                    
+                    <section id="suggest-section">
+                        <h3 class="text-slate-500 text-[12px] font-black uppercase mb-5 tracking-[0.25em] flex items-center gap-3">
+                            <span class="w-2 h-2 bg-amber-500 rounded-full shadow-[0_0_8px_rgba(245,158,11,0.5)]"></span>
+                            實務行為建議 (非標準)
+                        </h3>
+                        <div id="detail-suggestions" class="markdown-body text-slate-400 text-[14px] leading-relaxed border-l-4 border-slate-700 pl-6 italic bg-slate-800/10 py-5 pr-5 rounded-r-2xl"></div>
+                    </section>
+
+                    <section id="parameters-section" class="hidden">
+                        <h3 class="text-slate-500 text-[12px] font-black uppercase mb-5 tracking-[0.25em] flex items-center gap-3">
+                            <span class="w-2 h-2 bg-purple-500 rounded-full shadow-[0_0_8px_rgba(168,85,247,0.5)]"></span>
+                            參數規格
+                        </h3>
+                        <div id="detail-parameters" class="markdown-body text-slate-300 text-[14px] leading-relaxed bg-slate-900/50 p-6 rounded-2xl border border-purple-900/30"></div>
+                    </section>
+
+                    <section>
+                        <h3 class="text-slate-500 text-[12px] font-black uppercase mb-5 tracking-[0.25em] flex items-center gap-3">
+                            <span class="w-2 h-2 bg-cyan-500 rounded-full shadow-[0_0_8px_rgba(6,182,212,0.5)]"></span>
+                            通訊範例
+                        </h3>
+                        <div id="detail-examples" class="space-y-3"></div>
+                    </section>
+                </div>
+                
+                <!-- 底部緩衝 (確保最後一行字不會被切掉) -->
+                <div class="h-20"></div>
+            </div>
+        </aside>
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-slate-900 border-t border-slate-800 px-6 py-2 flex justify-between items-center text-[10px] text-slate-500 shrink-0">
+        <div class="flex gap-6 font-medium">
+            <span class="flex items-center gap-1.5"><span class="w-2 h-2 bg-blue-500 rounded-full"></span> Modem to ACU</span>
+            <span class="flex items-center gap-1.5"><span class="w-2 h-2 bg-emerald-500 rounded-full"></span> ACU to Modem</span>
+        </div>
+        <div>OpenAMIP Standard v1.17 Rev F | Interactive Visualization</div>
+    </footer>
+
+    <!-- Logic Script -->
+    <script>
+        // 資料注入區 (將由 convert.js 生成的內容填入)
+        var DICTIONARY_DATA = {
+  "A": {
+    "title": "Alive Interval (保持存活週期)",
+    "usage": "- 配置 ACU 定期發送狀態訊息 (`s`) 的時間週期。\n- **週期性回報**: `interval > 0` 時，ACU 應依此週期定期發送狀態 (`s`) 訊息至 Modem。\n- **狀態變更與單次觸發**: `interval = 0` 時，ACU 應停用週期性狀態回報，但當收到本指令、或天線內部發生重要狀態變更（例如追蹤鎖定狀態轉變）時，ACU 必須立即主動發送一次狀態 (`s`) 訊息。\n- **超時判定與通訊中斷**: 若設定 `interval > 0`，且 ACU 在 `3 * interval`（三倍存活週期）的時間內，未收到來自 Modem 的任何訊息，ACU 必須判定與 Modem 之間的通訊鏈路已中斷。",
+    "logic": "",
+    "suggestions": "- **中斷安全保護**: 當判定通訊中斷時，ACU 應啟動保護機制，將發射授權狀態清零（即 May Transmit 設為 0），並主動關閉發射端硬體（如將 BUC 設為 Mute 或關閉 Tx 功放），以防止天線在失去數據機控制的狀態下持續發射干擾訊號。\n- **快速重連**: 通訊中斷後，ACU 應保持在安全狀態，直到收到新的配置指令或連線重置，才可重新評估發射授權。",
+    "examples": [
+      "A 10",
+      "A 0"
+    ],
+    "parameters_raw": "*   **基本參數**:\n    1.  `interval` (int, 單位：秒) [必填]: 狀態訊息的重複發送週期。若設為 `0` 則停用週期性回報。\n*   **選填參數詳解 (Key-Value Pairs)**:\n    *   無\n*   **參數數量**: 1",
+    "parsed_params": {
+      "positional": [
+        {
+          "name": "interval",
+          "desc": "(int, 單位：秒) [必填]: 狀態訊息的重複發送週期。若設為 `0` 則停用週期性回報。"
+        }
+      ],
+      "kv": {
+        "interval": "(int, 單位：秒) [必填]: 狀態訊息的重複發送週期。若設為 `0` 則停用週期性回報。"
+      }
+    }
+  },
+  "B": {
+    "title": "Beat Frequency / LO (本地振盪頻率)",
+    "usage": "- 配置接收（Rx）與發射（Tx）鏈路中本地振盪器（LO, Local Oscillator）的參考頻率。\n- **頻率換算**: 由於衛星數據機通常僅處理中頻（IF）訊號，而天線控制單元（ACU）或硬體需要射頻（RF）參數以進行物理指向追蹤，Modem 必須提供接收與發射鏈路的 LO 頻率，使 ACU 能依據物理頻率偏移量換算正確的目標衛星射頻（RF = LO ± IF）。\n- **多頻段與多裝置支援**: 對於具備多個 LNB（低雜訊降頻放大器）或 BUC（升頻功率放大器）的多頻段/多裝置天線系統，除了基本的第一組 Rx/Tx LO 頻率外，可透過 Key-Value 鍵值對格式（如 `rx2`, `tx2`, `rx3`, `tx3` 等）來指定其它裝置的 LO 頻率。\n- **索引規範**: 附加的 Rx 裝置以 `rx2`, `rx3` 依序編號；附加的 Tx 裝置以 `tx2`, `tx3` 依序編號，起始索引均為 `2`，標準中未對最大裝置數量做限制。",
+    "logic": "",
+    "suggestions": "- **頻率合理性檢查**: ACU 收到 B 指令後，應檢查 LO 頻率值是否在硬體可接受的物理範圍內，並驗證多頻段配置與目前的硬體鏈路是否匹配。若檢測到異常的 LO 配置，應暫時拒絕套用該配置，並記錄日誌。\n- **動態查詢連動**: 可透過發送 `Y extCmd=getConfigB` 向天線查詢支援的全部 Tx/Rx 頻段與 LO 資訊，以取得精確的 `rx(N)Band(M)LO`、`rx(N)Band(M)Start` 等物理參數，確保後續發送 `B` 指令指定的索引能完全與硬體頻寬匹配。",
+    "examples": [
+      "B 18000.5 28000.5",
+      "B 18000.5 28000.5 rx2=18200.0 tx2=28000.625"
+    ],
+    "parameters_raw": "*   **基本參數**:\n    1.  `rx_lo` (float, 單位：MHz) [必填]: 主接收（Rx）本地振盪器頻率。\n    2.  `tx_lo` (float, 單位：MHz) [必填]: 主發射（Tx）本地振盪器頻率。\n*   **選填參數詳解 (Key-Value Pairs)**:\n    *   `rx2`, `rx3`... (float, 單位：MHz) [選填]: 第二組、第三組等附加接收振盪器的 LO 頻率。\n    *   `tx2`, `tx3`... (float, 單位：MHz) [選填]: 第二組、第三組等附加發射振盪器的 LO 頻率。\n*   **參數數量**: 2 (最少)",
+    "parsed_params": {
+      "positional": [
+        {
+          "name": "rx_lo",
+          "desc": "(float, 單位：MHz) [必填]: 主接收（Rx）本地振盪器頻率。"
+        },
+        {
+          "name": "tx_lo",
+          "desc": "(float, 單位：MHz) [必填]: 主發射（Tx）本地振盪器頻率。"
+        }
+      ],
+      "kv": {
+        "rx_lo": "(float, 單位：MHz) [必填]: 主接收（Rx）本地振盪器頻率。",
+        "tx_lo": "(float, 單位：MHz) [必填]: 主發射（Tx）本地振盪器頻率。",
+        "rx2": "... (float, 單位：MHz) [選填]: 第二組、第三組等附加接收振盪器的 LO 頻率。",
+        "rx3": "... (float, 單位：MHz) [選填]: 第二組、第三組等附加接收振盪器的 LO 頻率。",
+        "tx2": "... (float, 單位：MHz) [選填]: 第二組、第三組等附加發射振盪器的 LO 頻率。",
+        "tx3": "... (float, 單位：MHz) [選填]: 第二組、第三組等附加發射振盪器的 LO 頻率。"
+      }
+    }
+  },
+  "C": {
+    "title": "CNR (載噪比資訊)",
+    "usage": "- Modem 用於向 ACU 回報當前的接收訊號品質數據，主要供天線在執行「錐形掃描（Conical Scan）」或「指向優化」時，能獲得即時的閉環訊號強度反饋。\n- **回報率控制**: `C` 訊息的回報頻率與啟用狀態由天線發送的 `c` 指令決定。若天線未發送 `c` 指令，或 `c` 指令中未包含第五個參數（`reporting_rate`），則預設回報率為 0（即禁用 `C` 訊息）。\n- **傳輸協議建議**: 由於天線錐形掃描指向對時效性要求極高，標準強烈建議 `C` 指令透過 **UDP 獨立串流** 發送以降低延遲，避免使用因重傳機制導致延遲的 TCP。\n- **訊號分工**:\n  - `cnr_header`：於 Header 與 Pilots 訊號量測到的載噪比。由於其與訊號流量大小無關，數值十分穩定，是 ACU 執行錐形掃描優化時唯一可靠的參考依據。\n  - `cnr_data`：於實際 Data 訊號量測到的載噪比。易受資料流量與解調狀態波動影響，不建議作為指向控制的依據。",
+    "logic": "",
+    "suggestions": "- **遺失處理 (Packet Loss)**: 由於 UDP 可能遺失封包，ACU 內部錐形掃描演算法應設計容錯機制。若在預期時間內未收到 `C` 訊號更新，應使用先前的值進行外推，或暫時減緩掃描速度。\n- **時間戳校準**: ACU 應校驗 `C` 指令中的時間戳 `time`，確保量測結果與天線轉動至該方向時的時間偏移（excursions）一致，避免因通訊延遲導致優化方向計算錯誤（如相位滯後）。",
+    "examples": [
+      "C 12.5 11.8 1293537618 7 -55.2"
+    ],
+    "parameters_raw": "*   **基本參數**:\n    1.  `cnr_header` (float, 單位：dB) [必填]: 於 Header 與 Pilots 訊號量測到的載噪比。\n    2.  `cnr_data` (float, 單位：dB) [必填]: 於實際 Data 訊號量測到的載噪比。\n    3.  `time` (float, 單位：秒) [必填]: Modem 內部的自由計時器，用來標記量測的時間。此計時器可能定期溢位歸零，建議溢位週期至少大於 1 小時。\n    4.  `lock_state` (int) [必填]: Modem 接收鎖定狀態碼：\n        - `0`: 無效狀態 (invalid)\n        - `1`: 未鎖定 (not locked)\n        - `7`: 完全鎖定 (fully locked)\n        - `2 - 6`: 中間鎖定狀態（定義因數據機廠商而異）\n    5.  `composite_power` (float, 單位：dBm) [必填]: 數據機中頻（IF）輸入端量測到的複合總输入功率。\n*   **選填參數詳解 (Key-Value Pairs)**:\n    *   無\n*   **參數數量**: 5",
+    "parsed_params": {
+      "positional": [
+        {
+          "name": "cnr_header",
+          "desc": "(float, 單位：dB) [必填]: 於 Header 與 Pilots 訊號量測到的載噪比。"
+        },
+        {
+          "name": "cnr_data",
+          "desc": "(float, 單位：dB) [必填]: 於實際 Data 訊號量測到的載噪比。"
+        },
+        {
+          "name": "time",
+          "desc": "(float, 單位：秒) [必填]: Modem 內部的自由計時器，用來標記量測的時間。此計時器可能定期溢位歸零，建議溢位週期至少大於 1 小時。"
+        },
+        {
+          "name": "lock_state",
+          "desc": "(int) [必填]: Modem 接收鎖定狀態碼：<br>&nbsp;&nbsp;- `0`: 無效狀態 (invalid)<br>&nbsp;&nbsp;- `1`: 未鎖定 (not locked)<br>&nbsp;&nbsp;- `7`: 完全鎖定 (fully locked)<br>&nbsp;&nbsp;- `2 - 6`: 中間鎖定狀態（定義因數據機廠商而異）"
+        },
+        {
+          "name": "composite_power",
+          "desc": "(float, 單位：dBm) [必填]: 數據機中頻（IF）輸入端量測到的複合總输入功率。"
+        }
+      ],
+      "kv": {
+        "cnr_header": "(float, 單位：dB) [必填]: 於 Header 與 Pilots 訊號量測到的載噪比。",
+        "cnr_data": "(float, 單位：dB) [必填]: 於實際 Data 訊號量測到的載噪比。",
+        "time": "(float, 單位：秒) [必填]: Modem 內部的自由計時器，用來標記量測的時間。此計時器可能定期溢位歸零，建議溢位週期至少大於 1 小時。",
+        "lock_state": "(int) [必填]: Modem 接收鎖定狀態碼：<br>&nbsp;&nbsp;- `0`: 無效狀態 (invalid)<br>&nbsp;&nbsp;- `1`: 未鎖定 (not locked)<br>&nbsp;&nbsp;- `7`: 完全鎖定 (fully locked)<br>&nbsp;&nbsp;- `2 - 6`: 中間鎖定狀態（定義因數據機廠商而異）",
+        "composite_power": "(float, 單位：dBm) [必填]: 數據機中頻（IF）輸入端量測到的複合總输入功率。"
+      }
+    }
+  },
+  "E": {
+    "title": "Expected Power (預期功率)",
+    "usage": "- Modem 通知天線端其預期會在天線輸入端 (BUC) 看到的最大 Tx 傳輸功率。此值為 Modem 的輸出功率減去電纜損耗 (cable loss) 後的值。\n- **系統實作**: 功率可以是 I/Q 訊號、L-Band 或直接是 RF 訊號，取決於硬體設計。",
+    "logic": "",
+    "suggestions": "- **資訊診斷**: 建議 ACU 應儲存此數值供狀態記錄 (Logging) 與系統診斷使用。\n- **本機保護機制**: 在實際整合中，天線設備商可自訂邏輯；例如，當此數值大於 BUC 的物理乘載上限時，ACU 可主動產生本地警告。",
+    "examples": [
+      "E 0.5"
+    ],
+    "parameters_raw": "*   **基本參數**:\n    1.  `expected_power` (float, 單位：dBm) [必填]: 數據機預期在天線端 (BUC) 看到的最大 Tx 傳輸功率。此值為 Modem 的輸出功率減去電纜損耗 (cable loss) 後的值。\n*   **選填參數詳解 (Key-Value Pairs)**:\n    *   無\n*   **參數數量**: 1 (必填)",
+    "parsed_params": {
+      "positional": [
+        {
+          "name": "expected_power",
+          "desc": "(float, 單位：dBm) [必填]: 數據機預期在天線端 (BUC) 看到的最大 Tx 傳輸功率。此值為 Modem 的輸出功率減去電纜損耗 (cable loss) 後的值。"
+        }
+      ],
+      "kv": {
+        "expected_power": "(float, 單位：dBm) [必填]: 數據機預期在天線端 (BUC) 看到的最大 Tx 傳輸功率。此值為 Modem 的輸出功率減去電纜損耗 (cable loss) 後的值。"
+      }
+    }
+  },
+  "F": {
+    "title": "Find (衛星搜尋)",
+    "usage": "- 核心執行指令。指示天線開始使用先前透過 GEO 參數集 `{S, P, B, R, X, H}` 或 NGSO 參數集 `{O, P, B, R, X, H}` 所配置的資訊來搜尋並鎖定衛星。此指令會覆蓋 `N` (非追蹤/測試) 模式。\n- **立即回應**: 天線在收到 `F` 指令後，必須在 10 毫秒內回傳一個初始的 `s` 訊息。\n- **發射安全**: 若參數變更，天線必須立即在回傳的 `s` 訊息中將 `may_tx` 設為 0，直到鎖定新衛星後方可恢復為 1。\n- **計數重置**: 收到 `F` 後，天線必須將 `search_cnt` 重置為 0。",
+    "logic": "",
+    "suggestions": "- **狀態機切換**: 應觸發內部狀態機強制切換至「搜尋中 (Searching)」。\n- **參數完整性校驗**: 建議在驅動馬達前，先校驗必備參數是否已完整接收。",
+    "examples": [
+      "F",
+      "F time=1293537618"
+    ],
+    "parameters_raw": "*   **基本參數**:\n    *   無\n*   **選填參數詳解 (Key-Value Pairs)**:\n    *   `time` (float, 單位：秒) [選填]: 預期開始執行搜尋動作的 GPS 時間 (seconds since GPS epoch)。如果未包含此參數，或指定的 GPS 時間已過，天線應立即執行動作。\n*   **參數數量**: 0 (最少)",
+    "parsed_params": {
+      "positional": [],
+      "kv": {
+        "time": "(float, 單位：秒) [選填]: 預期開始執行搜尋動作的 GPS 時間 (seconds since GPS epoch)。如果未包含此參數，或指定的 GPS 時間已過，天線應立即執行動作。"
+      }
+    }
+  },
+  "G": {
+    "title": "Check Satellite (衛星狀態校驗)",
+    "usage": "*   虛擬指向校驗。此指令的功能與 `F` 類似，但天線 **不會** 產生實際動作（即不會轉動天線、切換頻段或極化）。\n*   ACU 僅根據先前 Modem 發送的衛星參數，評估新的指向是否有效（例如是否會被物理遮擋 Blocked）。\n*   天線在收到每一個 `G` 指令後，必須立即回傳單一的 `g` (Status Response) 訊息作為回應。\n- **無動作原則**: ACU 收到此指令後嚴禁產生 any 物理性的天線轉動或硬體配置變更。\n- **時間預測**: 若指令包含 `time` 參數，ACU 應計算該未來時刻天線相對於衛星的空間位置，判斷屆時是否會發生遮擋，並在 `g` 訊息中回報該未來時間點的預期狀態。\n- **快取機制 (Cache Start Beam)**: 若指令包含 `cacheStartBeam=1`，指示天線將在此 `G` 指令前收到的配置參數儲存（快取）下來，作為未來預設的起始波束配置 (Default Start Beam)。\n- **指向演算法復用**: 在 ACU 軟體設計上，指向校驗演算法應與 `F` 指令共用，以確保 `G` 的校驗結果與實際搜尋行為一致。\n- **並行處理**: 由於 `G` 不牽涉硬體動作，ACU 應具備在追蹤當前衛星的同時，處理 `G` 指令以校驗下一個可能衛星的能力。\n- **無動作原則**: ACU 收到此指令後嚴禁產生 any 物理性的天線轉動或硬體配置變更。\n- **時間預測**: 若指令包含 `time` 參數，ACU 應計算該未來時刻天線相對於衛星的空間位置，判斷屆時是否會發生遮擋，並在 `g` 訊息中回報該未來時間點的預期狀態。\n- **快取機制 (Cache Start Beam)**: 若指令包含 `cacheStartBeam=1`，指示天線將在此 `G` 指令前收到的配置參數儲存（快取）下來，作為未來預設的起始波束配置 (Default Start Beam)。\n- **指向演算法復用**: 在 ACU 軟體設計上，指向校驗演算法應與 `F` 指令共用，以確保 `G` 的校驗結果與實際搜尋行為一致。\n- **並行處理**: 由於 `G` 不牽涉硬體動作，ACU 應具備在追蹤當前衛星的同時，處理 `G` 指令以校驗下一個可能衛星的能力。",
+    "logic": "",
+    "suggestions": "*   **快取參數與緩衝區的區別**: 一般的指令 (如 S, P, B) 只會暫存於工作緩衝區供下一次 `F` 指令使用，且容易被後續指令覆蓋；而 `cacheStartBeam=1` 則代表 Modem 宣告這是一組「已知且推薦」的參數。建議 ACU 應將此設定持久化儲存（如寫入 NVRAM），以便在系統重啟、失去連線或切換失敗時，作為安全回退 (Fallback) 的預設起始點。",
+    "examples": [
+      "G",
+      "G time=1293537618",
+      "G cacheStartBeam=1"
+    ],
+    "parameters_raw": "*   **基本參數**:\n    *   無\n*   **選填參數詳解 (Key-Value Pairs)**:\n    *   `time` (float, GPS 系統秒數) [選填]: 指定要校驗的未來時間點。\n    *   `cacheStartBeam` (int, 恆為 1) [選填]: 指示天線快取此配置為預設起始波束。\n*   **參數數量**: 0 (最少)",
+    "parsed_params": {
+      "positional": [],
+      "kv": {
+        "time": "(float, GPS 系統秒數) [選填]: 指定要校驗的未來時間點。",
+        "cacheStartBeam": "(int, 恆為 1) [選填]: 指示天線快取此配置為預設起始波束。"
+      }
+    }
+  },
+  "H": {
+    "title": "Hunt Frequency (搜尋目標頻率)",
+    "usage": "*   Modem 通知天線在執行衛星搜尋時，應使用的接收中心頻率與頻寬。\n- **頻率換算邏輯**: 此處指定的 `frequency` 是中頻 (IF)。天線需將此 IF 頻率與 `B` 指令中配置的 RX LO (LNB) 頻率結合，才能計算出實際要在太空中尋找的射頻 (RF) 頻率。對於相控陣列天線 (ESA)，此 RF 頻率是載入對應 **相位表 (Phase Table)** 以執行精確波束轉向的關鍵依據。\n- **頻寬解析度**: 頻寬 (`bandwidth`) 應支援精確到 1 Hz 的解析度。\n- **預設值處理**: 對於選填參數，若 Modem 未提供，ACU 應嚴格套用標準規定的預設值（例如 `rof` 預設 1.2，`rxDevice` 預設 1），以確保與 Modem 的搜尋策略一致。\n- **頻率換算邏輯**: 此處指定的 `frequency` 是中頻 (IF)。天線需將此 IF 頻率與 `B` 指令中配置的 RX LO (LNB) 頻率結合，才能計算出實際要在太空中尋找的射頻 (RF) 頻率。對於相控陣列天線 (ESA)，此 RF 頻率是載入對應 **相位表 (Phase Table)** 以執行精確波束轉向的關鍵依據。\n- **頻寬解析度**: 頻寬 (`bandwidth`) 應支援精確到 1 Hz 的解析度。\n- **預設值處理**: 對於選填參數，若 Modem 未提供，ACU 應嚴格套用標準規定的預設值（例如 `rof` 預設 1.2，`rxDevice` 預設 1），以確保與 Modem 的搜尋策略一致。",
+    "logic": "",
+    "suggestions": "*   **參數依賴性校驗**: 在 ACU 軟體實作中，當收到 `F` 指令開始搜尋前，ACU 應檢查是否已收到 `B` (LO 頻率) 與 `H` (IF 頻率)，若兩者缺一，ACU 將無法計算出正確的 RF 頻率，此時建議阻擋搜尋並報錯。",
+    "examples": [
+      "H 1123.3 0.256",
+      "H 1123.3 0.256 rof=1.2 rxDevice=1 carrierType=service specInv=0"
+    ],
+    "parameters_raw": "*   **基本參數**:\n    1.  `frequency` (float, MHz) [必填]: 接收搜尋中心頻率 (通常為 L-band 等 IF 頻率)。\n    2.  `bandwidth` (float, MHz) [必填]: 接收頻寬。\n*   **選填參數詳解 (Key-Value Pairs)**:\n    *   `rof` (float) [預設 1.2]: 滾降係數 (Roll-off Factor)。影響「佔用頻寬」的精確計算。若 ACU 需要執行能量發散 (ESD) 計算或干擾校驗，必須使用此值來判斷訊號在頻譜邊緣的能量分佈。\n    *   `carrierType` (string) [預設 'service']: 指定載波性質（service: 資料流, signaling: 信令/Beacon）。決定內部「搜尋演算法」的選擇。'signaling' 通常指尋找單純的能量峰值；'service' 則可能要求 ACU 嘗試解調 DVB-S2 訊號以確認是否為目標載波。\n    *   `rxDevice` (int) [預設 1]: 硬體索引。用於具備多組接收前端 (LNB/Downconverter) 的系統，直接指示 ACU 切換至對應的硬體接收鏈路。\n    *   `specInv` (binary) [預設 0]: 頻譜反轉 (Spectral Inversion)。這是 ACU 能否「鎖定 (Lock)」成功的關鍵。若訊號在頻率轉換過程中發生反轉，ACU 內部的數位接收機必須收到此指令（設為 1）後進行數位反向修正，否則將無法識別訊號內容。\n*   **參數數量**: 2 (最少)",
+    "parsed_params": {
+      "positional": [
+        {
+          "name": "frequency",
+          "desc": "(float, MHz) [必填]: 接收搜尋中心頻率 (通常為 L-band 等 IF 頻率)。"
+        },
+        {
+          "name": "bandwidth",
+          "desc": "(float, MHz) [必填]: 接收頻寬。"
+        }
+      ],
+      "kv": {
+        "frequency": "(float, MHz) [必填]: 接收搜尋中心頻率 (通常為 L-band 等 IF 頻率)。",
+        "bandwidth": "(float, MHz) [必填]: 接收頻寬。",
+        "rof": "(float) [預設 1.2]: 滾降係數 (Roll-off Factor)。影響「佔用頻寬」的精確計算。若 ACU 需要執行能量發散 (ESD) 計算或干擾校驗，必須使用此值來判斷訊號在頻譜邊緣的能量分佈。",
+        "carrierType": "(string) [預設 'service']: 指定載波性質（service: 資料流, signaling: 信令/Beacon）。決定內部「搜尋演算法」的選擇。'signaling' 通常指尋找單純的能量峰值；'service' 則可能要求 ACU 嘗試解調 DVB-S2 訊號以確認是否為目標載波。",
+        "rxDevice": "(int) [預設 1]: 硬體索引。用於具備多組接收前端 (LNB/Downconverter) 的系統，直接指示 ACU 切換至對應的硬體接收鏈路。",
+        "specInv": "(binary) [預設 0]: 頻譜反轉 (Spectral Inversion)。這是 ACU 能否「鎖定 (Lock)」成功的關鍵。若訊號在頻率轉換過程中發生反轉，ACU 內部的數位接收機必須收到此指令（設為 1）後進行數位反向修正，否則將無法識別訊號內容。"
+      }
+    }
+  },
+  "I": {
+    "title": "Identify (設備識別)",
+    "usage": "*   Modem 向天線表明身份，包含廠商名稱與型號。\n- **主動發送**: 在初始連線建立後，Modem 預期應主動發送此訊息，無需天線請求。\n- **雙向交換**:\n  - 天線在收到帶有參數的 `I` 指令後，預期應回應自身的 `i` 指令以提供天線端的詳細資訊。\n  - 若 Modem 發送了「不帶任何參數」的 `I` 指令，天線必須回應 `i` 訊息以提供天線資訊。\n- **相容性修正**: 雖然 OpenAMIP 旨在標準化，但不同廠商的 Modem 仍可能有細微行為差異。ACU 可根據 `I` 指令識別出的 Modem 身份，自動載入特定的相容性修正或優化配置。\n- **主動發送**: 在初始連線建立後，Modem 預期應主動發送此訊息，無需天線請求。\n- **雙向交換**:\n  - 天線在收到帶有參數的 `I` 指令後，預期應回應自身的 `i` 指令以提供天線端的詳細資訊。\n  - 若 Modem 發送了「不帶任何參數」的 `I` 指令，天線必須回應 `i` 訊息以提供天線資訊。\n- **相容性修正**: 雖然 OpenAMIP 旨在標準化，但不同廠商的 Modem 仍可能有細微行為差異。ACU 可根據 `I` 指令識別出的 Modem 身份，自動載入特定的相容性修正或優化配置。",
+    "logic": "",
+    "suggestions": "*   **日誌記錄 (Logging)**: ACU 收到 `I` 指令後，應將 Modem 的廠商、型號、序號及軟體版本寫入系統日誌中。這對於後續的售後維護與現場問題排查至關重要。",
+    "examples": [
+      "I iDirect cx780 modemSerialNo=14758 modemSwRev=2.0",
+      "I iDirect Yoyo1 iDirect:opid=123",
+      "I"
+    ],
+    "parameters_raw": "*   **基本參數**:\n    1.  `manufacturer` (string) [條件必填]: Modem 廠商名稱 (宣告身分時必填，作為請求時可省略)。\n    2.  `model` (string) [條件必填]: Modem 型號 (宣告身分時必填，作為請求時可省略)。\n*   **選填參數詳解 (Key-Value Pairs)**:\n    *   `modemSerialNo` (string) [選填]: Modem 硬體序號。\n    *   `modemSwRev` (string) [選填]: Modem 軟體版本號。\n    *   `<vendorname>:<keyname>` (kv-pair) [選填]: 廠商自定義擴充參數。\n*   **參數數量**: 2 (宣告身分時) 或 0 (作為請求時)",
+    "parsed_params": {
+      "positional": [
+        {
+          "name": "manufacturer",
+          "desc": "(string) [條件必填]: Modem 廠商名稱 (宣告身分時必填，作為請求時可省略)。"
+        },
+        {
+          "name": "model",
+          "desc": "(string) [條件必填]: Modem 型號 (宣告身分時必填，作為請求時可省略)。"
+        }
+      ],
+      "kv": {
+        "manufacturer": "(string) [條件必填]: Modem 廠商名稱 (宣告身分時必填，作為請求時可省略)。",
+        "model": "(string) [條件必填]: Modem 型號 (宣告身分時必填，作為請求時可省略)。",
+        "modemSerialNo": "(string) [選填]: Modem 硬體序號。",
+        "modemSwRev": "(string) [選填]: Modem 軟體版本號。",
+        "<vendorname>:<keyname>": "(kv-pair) [選填]: 廠商自定義擴充參數。"
+      }
+    }
+  },
+  "K": {
+    "title": "Skew Limits (極化角限位)",
+    "usage": "*   Modem 用於配置天線波束短軸 (short axis) 相對於地球同步軌道弧 (geosynchronous arc) 的最大與最小極化偏角 (Skew Angle) 限制。\n- **適用對象**: 主要針對「非圓形孔徑 (Non-circular apertures)」或「非對稱波束」的天線. 若天線波束是完全徑向對稱的 (圓形波束)，ACU 可以選擇忽略此參數。\n- **立即生效**: 區別於其他配置指令，`K` 指令在收到後應立即生效。\n- **行為邏輯與發射安全 (標準規範)**:\n  - **強制禁止發射**: 當天線目前的實際極化角 (Skew Angle) **超出** `max_skew` 或 **低於** `min_skew` 定義的範圍時，ACU **必須立即**將狀態訊息 (`s` 指令) 中的發射授權位元 (`may_tx`) 變更為 0。\n  - **自動恢復**: 當極化角回到允許範圍內，且其他所有發射條件均滿足時，ACU 應立即發送 `s` 訊息將 `may_tx`恢復為 1。\n- **預設值**: 若 Modem 未提供 `min_skew` 參數，則預設值為 0。\n- **保護非對位衛星**: 最小極化角 (`min_skew`) 的設定通常是為了保護非地球同步軌道 (Non-GEO) 的衛星不受干擾，務必確保 ACU 確實執行此項檢查。\n- **適用對象**: 主要針對「非圓形孔徑 (Non-circular apertures)」或「非對稱波束」的天線. 若天線波束是完全徑向對稱的 (圓形波束)，ACU 可以選擇忽略此參數。\n- **立即生效**: 區別於其他配置指令，`K` 指令在收到後應立即生效。\n- **行為邏輯與發射安全 (標準規範)**:\n  - **強制禁止發射**: 當天線目前的實際極化角 (Skew Angle) **超出** `max_skew` 或 **低於** `min_skew` 定義的範圍時，ACU **必須立即**將狀態訊息 (`s` 指令) 中的發射授權位元 (`may_tx`) 變更為 0。\n  - **自動恢復**: 當極化角回到允許範圍內，且其他所有發射條件均滿足時，ACU 應立即發送 `s` 訊息將 `may_tx`恢復為 1。\n- **預設值**: 若 Modem 未提供 `min_skew` 參數，則預設值為 0。\n- **保護非對位衛星**: 最小極化角 (`min_skew`) 的設定通常是為了保護非地球同步軌道 (Non-GEO) 的衛星不受干擾，務必確保 ACU 確實執行此項檢查。",
+    "logic": "",
+    "suggestions": "*   **安全邊際**: 建議 ACU 在接近限位邊緣時，內部可提早執行閉鎖邏輯，以補償通訊與硬體延遲，確保完全不違反法規。",
+    "examples": [
+      "K 45 15"
+    ],
+    "parameters_raw": "*   **基本參數**:\n    1.  `max_skew` (float, 單位：度) [必填]: 最大允許極化角。\n    2.  `min_skew` (float, 單位：度) [選填]: 最小允許極化角。若 Modem 未提供此參數，ACU 應**預設為 0**。\n*   **選填參數詳解 (Key-Value Pairs)**:\n    *   無\n*   **參數數量**: 1 (最少)",
+    "parsed_params": {
+      "positional": [
+        {
+          "name": "max_skew",
+          "desc": "(float, 單位：度) [必填]: 最大允許極化角。"
+        },
+        {
+          "name": "min_skew",
+          "desc": "(float, 單位：度) [選填]: 最小允許極化角。若 Modem 未提供此參數，ACU 應**預設為 0**。"
+        }
+      ],
+      "kv": {
+        "max_skew": "(float, 單位：度) [必填]: 最大允許極化角。",
+        "min_skew": "(float, 單位：度) [選填]: 最小允許極化角。若 Modem 未提供此參數，ACU 應**預設為 0**。"
+      }
+    }
+  },
+  "L": {
+    "title": "Lock status of receiver (接收鎖定狀態與發射授權)",
+    "usage": "- 告知 ACU 當前解調器之鎖定狀態，並授權或禁止天線端進行射頻 (RF) 發射。這是安全閉鎖機制的關鍵反饋。\n- **立即性**: 當接收鎖定狀態發生變更時，Modem 必須立即發送此訊息。\n- **週期性**: Modem 應依照天線在 `a` 指令中所要求的週期（Alive Interval）定期發送 `L` 訊息，作為鏈路存活偵測（Keepalive）。\n- **發射授權**: `tx_enable` 指示天線端是否可自由發射。ACU 可依此指令移除發射放大器 (Tx amplifiers) 的電源。\n- **優先權限制**: 若 `M` (BUC Mute) 指令被使用，其強制靜音要求將優先於此處的 `tx_enable` 標記。\n- **功率校準**: `tx_enable` 參數可用於支援功率校準模式；在此模式下，末級功放被禁用，但前級放大器保持開啟以測量 RF 功率。",
+    "logic": "",
+    "suggestions": "- **超時保護 (Watchdog)**: 若 ACU 配置了要求 Modem 回報的週期（透過 `a` 指令），建議 ACU 內部應建立超時監測機制。若超過三倍週期未收到 `L` 指令，ACU 應視同通訊中斷，立即自主將發射授權設為禁止（May Transmit = 0），以防止在失去控制的情況下持續發射。\n- **硬體執行策略**: 雖然規範提到「移除功放電源」，但實務上，若 BUC 具備獨立的 Mute 控制線或通訊接口，ACU 應優先使用 Mute 訊號達成毫秒級的快速反應；而「切斷繼電器電源」可作為更高等級的物理保護手段。\n- **狀態聯鎖邏輯**: ACU 在決定回傳給 Modem 的 `s` 指令中的 `may_tx` 標記時，必須將此處接收到的 `tx_enable` 納入 **AND (聯鎖)** 計算。意即：`may_tx = (天線對準鎖定) AND (極化正確) AND (Modem 授權 tx_enable=1)`。",
+    "examples": [
+      "L 1 1",
+      "L 1 0",
+      "L 1 1 networkStatus=online",
+      "L 0 0 faultStatus=fault"
+    ],
+    "parameters_raw": "*   **基本參數**:\n    1.  `rx_lock` (binary) [必填]: 接收鎖定狀態。1 代表已鎖定 (locked)，0 代表未鎖定 (unlocked)。\n    2.  `tx_enable` (binary) [必填]: 發射授權。1 代表開啟發射 (Tx on)，0 代表關閉發射 (Tx off)。\n*   **選填參數詳解 (Key-Value Pairs)**:\n    *   `networkStatus` (string) [選填]: 終端網路狀態 `{online, offline}`。\n    *   `faultStatus` (string) [選填]: Modem 故障狀態 `{fault, ready}`。\n*   **參數數量**: 2 (最少)",
+    "parsed_params": {
+      "positional": [
+        {
+          "name": "rx_lock",
+          "desc": "(binary) [必填]: 接收鎖定狀態。1 代表已鎖定 (locked)，0 代表未鎖定 (unlocked)。"
+        },
+        {
+          "name": "tx_enable",
+          "desc": "(binary) [必填]: 發射授權。1 代表開啟發射 (Tx on)，0 代表關閉發射 (Tx off)。"
+        }
+      ],
+      "kv": {
+        "rx_lock": "(binary) [必填]: 接收鎖定狀態。1 代表已鎖定 (locked)，0 代表未鎖定 (unlocked)。",
+        "tx_enable": "(binary) [必填]: 發射授權。1 代表開啟發射 (Tx on)，0 代表關閉發射 (Tx off)。",
+        "networkStatus": "(string) [選填]: 終端網路狀態 `{online, offline}`。",
+        "faultStatus": "(string) [選填]: Modem 故障狀態 `{fault, ready}`。"
+      }
+    }
+  },
+  "M": {
+    "title": "BUC Mute (強制發射抑制)",
+    "usage": "- 明確指示 ACU 靜音或解除靜音 **BUC (Block Upconverter，升頻功率放大器)** 的輸出。\n- **最高優先權**: 此指令在發射控制邏輯中具備最高優先權，會直接覆蓋任何由 `L` 指令中的 `tx_enable` 標記所觸發的動作。\n- **強制性**: `txMuteState=1` 代表強制靜音，`txMuteState=0` 代表解除強制靜音。\n- **執行時間**: 若指令未包含 `muteTime` 標記，或是指定的 GPS 時間已過，ACU 必須立即執行動作。",
+    "logic": "",
+    "suggestions": "- **安全互鎖 (Safety Interlock)**: 對於具備物理安全開關（如維護用的緊急停止鈕）的系統，若物理開關處於「切斷」狀態，即使收到 `M 0` (解除靜音)，ACU 仍應保持靜音，並在 `s` 狀態碼中回報 `HW Mute Switch (code 17)`。\n- **執行狀態記錄**: 建議 ACU 在執行 Mute/Unmute 動作後，將精確的硬體反應時間記錄於系統日誌中，以供發射安全稽核使用。\n- **與 L 指令的差異**: `L` 指令通常用於「通訊狀態」的常態性授權，而 `M` 指令常用於「突發安全事件」或「特定頻譜管制」的強制干預。",
+    "examples": [
+      "M 1",
+      "M 0",
+      "M 1 muteTime=1293537618"
+    ],
+    "parameters_raw": "*   **基本參數**:\n    1.  `txMuteState` (binary) [必填]: BUC 靜音狀態。1 代表靜音 (muted)，0 代表取消靜音 (unmuted)。\n*   **選填參數詳解 (Key-Value Pairs)**:\n    *   `muteTime` (float) [選填]: 預期指令完成執行的 GPS 秒數 (seconds since GPS epoch)。\n*   **參數數量**: 1 (最少)",
+    "parsed_params": {
+      "positional": [
+        {
+          "name": "txMuteState",
+          "desc": "(binary) [必填]: BUC 靜音狀態。1 代表靜音 (muted)，0 代表取消靜音 (unmuted)。"
+        }
+      ],
+      "kv": {
+        "txMuteState": "(binary) [必填]: BUC 靜音狀態。1 代表靜音 (muted)，0 代表取消靜音 (unmuted)。",
+        "muteTime": "(float) [選填]: 預期指令完成執行的 GPS 秒數 (seconds since GPS epoch)。"
+      }
+    }
+  },
+  "N": {
+    "title": "Not Track-test mode (非追蹤/測試模式)",
+    "usage": "- 指示天線指向非干擾方向（遠離任何提供服務的衛星），主要用於系統裝機測試（如發射功率測量）。\n- **測試模式覆蓋**: 收到此指令後，天線應進入指定的測試模式。此指令會覆蓋之前的 `F` (Find) 指令。\n- **參數保留**: 雖然覆蓋了 `F` 指令，但 ACU **不應**遺失先前透過 GEO 參數集 `{S, P, B, R, X, H}` 或 NGSO 參數集 `{O, P, B, R, X, H}` 所配置的衛星參數。\n- **冗餘設計提醒**: 規範特別註明，`N` 指令與 `L` 指令（鎖定狀態與發射授權）在防止干擾的功能上是刻意冗餘的。它不應該是防止測試期間發生干擾的唯一手段（亦即仍需依靠發射授權標記等安全機制）。",
+    "logic": "",
+    "suggestions": "- **靜態配置依賴**: 規範預期 `stow` (收納) 和 `park` (停放) 位置是在設備調試 (commissioning) 時靜態配置好的。ACU 收到指令後，應調用內部預設的座標進行轉動，而非等待 Modem 傳送座標。\n- **狀態機處理**: 在 ACU 軟體架構中，收到 `N` 應觸發內部狀態機切換至對應的測試狀態，並在該狀態下忽略一般性的追蹤與鎖定邏輯。",
+    "examples": [
+      "N antennaTestMode=stow",
+      "N 1 antennaTestMode=park"
+    ],
+    "parameters_raw": "*   **基本參數**:\n    *   無\n*   **選填參數詳解 (Key-Value Pairs)**:\n    *   `antenna_number` (int) [選填]: 請求的天線編號，範圍為 `[0 - n]`，n 為連接的天線總數。對於單天線系統，回報值應為 `1`。若此參數設為 `0` 或未提供，Modem 將推斷連接的是單一天線。\n    *   `antennaTestMode` (string) [選填]: 測試模式。用來區分天線可能支援的不同測試模式。定義的值包含：\n        *   `stop`: 停止（停在當前位置）。\n        *   `park`: 停放（預先定義的位置）。\n        *   `stow`: 收納（預先定義的位置）。\n*   **參數數量**: 0 (最少)",
+    "parsed_params": {
+      "positional": [],
+      "kv": {
+        "antenna_number": "(int) [選填]: 請求的天線編號，範圍為 `[0 - n]`，n 為連接的天線總數。對於單天線系統，回報值應為 `1`。若此參數設為 `0` 或未提供，Modem 將推斷連接的是單一天線。",
+        "antennaTestMode": "(string) [選填]: 測試模式。用來區分天線可能支援的不同測試模式。定義的值包含："
+      }
+    }
+  },
+  "O": {
+    "title": "Ephemeris (Orbit) information (衛星軌道參數)",
+    "usage": "- 為非地球同步軌道衛星 (NGSO) 提供兩行式軌道根數 (TLE) 數據，使天線能夠追蹤其軌跡。\n- **字串格式限制**: `O` 指令的參數必須是一個包含標準 TLE 第一行與第二行的字串，中間以空白字元分隔固定位置。\n- **啟動追蹤條件**: 向天線發送 TLE 字串後，必須在後續發送 `F` (Find) 指令方可啟動對該 TLE 定義衛星的追蹤。",
+    "logic": "",
+    "suggestions": "- **TLE 解析與驗證**: ACU 收到 `O` 指令後，應立即進行 TLE 格式與校驗和 (Checksum) 驗證。若格式錯誤，應拒絕存入參數緩衝區，並建議透過自定義狀態碼記錄錯誤。\n- **軌道預測演算法**: ACU 必須內建符合標準的軌道傳播模型（如 SGP4），以便根據 TLE 數據與目前的精確 GPS 時間，即時計算衛星相對於載體的方位角、仰角與多普勒頻移。",
+    "examples": [
+      "O 1 25544U 98067A 08264.51782528 -.00002182 00000-0 -11606-4 0 2927 2 25544 51.6416 247.4627 0006703 130.5360 325.0288 15.72125391563537 ISS (ZARYA)"
+    ],
+    "parameters_raw": "*   **基本參數**:\n    1.  `tle_string` (string) [必填]: TLE 字串。支援以下兩種長度格式：\n    *   **139 字元**: 包含 TLE Line 1 (69 char) + 空格 (1 char) + TLE Line 2 (69 char)。\n    *   **164 字元**: 包含上述 139 字元 + 空格 (1 char) + TLE Title Line 衛星名稱 (24 char)。\n*   **選填參數詳解 (Key-Value Pairs)**:\n    *   無\n*   **參數數量**: 1 (必填)",
+    "parsed_params": {
+      "positional": [
+        {
+          "name": "tle_string",
+          "desc": "(string) [必填]: TLE 字串。支援以下兩種長度格式："
+        }
+      ],
+      "kv": {
+        "tle_string": "(string) [必填]: TLE 字串。支援以下兩種長度格式："
+      }
+    }
+  },
+  "P": {
+    "title": "Polarization (極化配置)",
+    "usage": "- 由 Modem 下達指令，要求天線端使用指定的極化配置。\n- **基本參數限制**: 指令必須包含至少 2 個參數，分別對應主要的接收 (Rx) 與發射 (Tx) 極化。\n- **擴充性**: 支援配置額外的 Rx 或 Tx 極化（針對多頻段系統）。附加的極化應與 `B` 指令中所配置的硬體裝置數量相匹配。\n- **鍵值對格式**: 超過第一組 Rx/Tx 之外的附加極化，必須以鍵值對 (Key-Value) 格式提供。",
+    "logic": "",
+    "suggestions": "- **硬體相容性檢查**: ACU 收到指令後，應立即檢查硬體是否具備切換至該極化的能力（例如圓極化與線極化饋源的限制）。若不支援，應在 `s` 訊息中將 `functional` 設為 `0` 或忽略不相容部分。\n- **發射安全**: 建議 ACU 在執行物理極化切換期間（如馬達轉動饋源時）短暫撤銷 `may_tx` 授權，直到切換完成且狀態穩定，以確保符合法規。\n- **查詢機制**: 可透過 `Y extCmd=getConfigP` 主動向天線查詢其支援的所有極化配置選項。",
+    "examples": [
+      "P L R",
+      "P L R rx2=R tx2=L"
+    ],
+    "parameters_raw": "*   **基本參數**:\n    1.  `rx_pol` (char) [必填]: 主接收極化。可選值：`L` (左圓), `R` (右圓), `V` (垂直線極化), `H` (水平線極化)。\n    2.  `tx_pol` (char) [必填]: 主發射極化。可選值同上。\n*   **選填參數詳解 (Key-Value Pairs)**:\n    *   `rx2`, `rx3`... (char) [選填]: 附加接收極化。格式：`rx2=<char>`。\n    *   `tx2`, `tx3`... (char) [選填]: 附加發射極化。格式：`tx2=<char>`。\n*   **參數數量**: 2 (最少)",
+    "parsed_params": {
+      "positional": [
+        {
+          "name": "rx_pol",
+          "desc": "(char) [必填]: 主接收極化。可選值：`L` (左圓), `R` (右圓), `V` (垂直線極化), `H` (水平線極化)。"
+        },
+        {
+          "name": "tx_pol",
+          "desc": "(char) [必填]: 主發射極化。可選值同上。"
+        }
+      ],
+      "kv": {
+        "rx_pol": "(char) [必填]: 主接收極化。可選值：`L` (左圓), `R` (右圓), `V` (垂直線極化), `H` (水平線極化)。",
+        "tx_pol": "(char) [必填]: 主發射極化。可選值同上。",
+        "rx2": "... (char) [選填]: 附加接收極化。格式：`rx2=<char>`。",
+        "rx3": "... (char) [選填]: 附加接收極化。格式：`rx2=<char>`。",
+        "tx2": "... (char) [選填]: 附加發射極化。格式：`tx2=<char>`。",
+        "tx3": "... (char) [選填]: 附加發射極化。格式：`tx2=<char>`。"
+      }
+    }
+  },
+  "R": {
+    "title": "Regulation Type Selection (法規區域定義)",
+    "usage": "- 指定系統當前運作所屬的法規管轄區（如 FCC, ETSI），以執行對應的 ESD (能量發散密度) 限制。\n- **發送時機**: 預期此指令會作為配置命令的一部分，在下達 `F` (搜尋) 指令之前發送（通常發生在切換衛星波束時）。\n- **回報機制**: 天線在收到此指令後，會透過 `q` 訊息回報相關數據。\n- **週期性**: 若未指定回報週期 (`reportingInterval`)，天線僅會針對該指令回報一次。",
+    "logic": "",
+    "suggestions": "- **法規聯鎖**: ACU 應將此指令與內部的指向角度（如離軸角）結合，計算出當前的最大允許發射功率（EIRP）。若計算結果顯示會違反該法規，ACU 應立即透過 `s` 指令撤銷 `may_tx` 授權。\n- **未知法規處理**: 若 Modem 傳送了 ACU 尚未支援或識別的法規名稱，ACU 應保持在最嚴格的安全限制下，或在日誌中記錄此異常。",
+    "examples": [
+      "R regulatoryRegime=FCCGEO",
+      "R regulatoryRegime=FCCMEO reportingInterval=2"
+    ],
+    "parameters_raw": "*   **基本參數**:\n    1.  `regulatoryRegime` (string) [必填]: 法規體系名稱。標準定義的名稱包含：\n*   **選填參數詳解 (Key-Value Pairs)**:\n    *   `FCCGEO`, `FCCNGSO`, `ETSIGEO`, `ETSINGSO`。\n    *   (廠商可自定義其他名稱)。\n    *   `reportingInterval` (int) [選填]: 天線應回報 `q` 訊息的時間間隔（秒）。\n    *   `offset1`, `offset2`... (float) [選填]: 法規修正偏移量 (dB)。Modem 最多可設定 5 個偏移量，用於排除或修正特定的法規限制。\n*   **參數數量**: 1 (最少)",
+    "parsed_params": {
+      "positional": [
+        {
+          "name": "regulatoryRegime",
+          "desc": "(string) [必填]: 法規體系名稱。標準定義的名稱包含："
+        }
+      ],
+      "kv": {
+        "regulatoryRegime": "(string) [必填]: 法規體系名稱。標準定義的名稱包含：",
+        "FCCGEO": "。<br>&nbsp;&nbsp;*   (廠商可自定義其他名稱)。",
+        "FCCNGSO": "。<br>&nbsp;&nbsp;*   (廠商可自定義其他名稱)。",
+        "ETSIGEO": "。<br>&nbsp;&nbsp;*   (廠商可自定義其他名稱)。",
+        "ETSINGSO": "。<br>&nbsp;&nbsp;*   (廠商可自定義其他名稱)。",
+        "reportingInterval": "(int) [選填]: 天線應回報 `q` 訊息的時間間隔（秒）。",
+        "offset1": "... (float) [選填]: 法規修正偏移量 (dB)。Modem 最多可設定 5 個偏移量，用於排除或修正特定的法規限制。",
+        "offset2": "... (float) [選填]: 法規修正偏移量 (dB)。Modem 最多可設定 5 個偏移量，用於排除或修正特定的法規限制。"
+      }
+    }
+  },
+  "S": {
+    "title": "GEO Satellite longitude (GEO 衛星參數)",
+    "usage": "- 配置地球同步軌道 (GEO) 衛星的物理經度位置與相關偏離參數，作為天線指向計算的基礎。\n- **參數完整性**: `S` 指令通常與 `P` (極化)、`B` (LO 頻率) 等指令配合使用，以完整描述目標衛星。\n- **立即性**: 收到此指令後，ACU 應更新內部的目標衛星資料庫，但**不會**立即觸發物理性的天線轉動（需等待 `F` 指令下達）。",
+    "logic": "",
+    "suggestions": "- **經度範圍處理**: 規範允許使用 `0 到 360` 或 `-180 到 180` 的表達方式。ACU 內部的解析邏輯必須具備自動轉換能力，確保能正確對應到物理座標系。\n- **傾斜軌道 (Inclined Orbit) 補償**: 參數 `lat_variance` (緯度偏離) 代表衛星在南北方向的晃動量。對於傾斜軌道衛星，ACU 應利用此參數配合主動追蹤演算法（如 Step Track 或 Conical Scan），動態修正仰角以維持最佳鏈路。\n- **極化偏角 (Skew) 聯鎖**: `S` 指令提供的 `skew` 是衛星名義上的極化偏移。ACU 必須將此數值與當前載體的航向 (Heading) 及姿態 (Roll/Pitch) 結合，計算出最終饋源 (Feed) 應旋轉的物理極化角度。",
+    "examples": [
+      "S -20.1 1.0 3.5",
+      "S 172.0 0.0 0.0 name=E172B"
+    ],
+    "parameters_raw": "*   **基本參數**:\n    1.  `longitude` (float) [必填]: 衛星經度（度）。負值代表西經，正值代表東經。\n    2.  `lat_variance` (float) [必填]: 衛星緯度變動範圍（度）。用於描述傾斜軌道衛星的南北最大偏離量。\n    3.  `skew` (float) [必填]: 衛星名義上的極化偏移角（度）。定義為從碟盤後方向衛星看去，順時針旋轉為正。\n*   **選填參數詳解 (Key-Value Pairs)**:\n    *   `name` (string) [選填]: GEO 衛星的名稱字串。\n*   **參數數量**: 3 (最少)",
+    "parsed_params": {
+      "positional": [
+        {
+          "name": "longitude",
+          "desc": "(float) [必填]: 衛星經度（度）。負值代表西經，正值代表東經。"
+        },
+        {
+          "name": "lat_variance",
+          "desc": "(float) [必填]: 衛星緯度變動範圍（度）。用於描述傾斜軌道衛星的南北最大偏離量。"
+        },
+        {
+          "name": "skew",
+          "desc": "(float) [必填]: 衛星名義上的極化偏移角（度）。定義為從碟盤後方向衛星看去，順時針旋轉為正。"
+        }
+      ],
+      "kv": {
+        "longitude": "(float) [必填]: 衛星經度（度）。負值代表西經，正值代表東經。",
+        "lat_variance": "(float) [必填]: 衛星緯度變動範圍（度）。用於描述傾斜軌道衛星的南北最大偏離量。",
+        "skew": "(float) [必填]: 衛星名義上的極化偏移角（度）。定義為從碟盤後方向衛星看去，順時針旋轉為正。",
+        "name": "(string) [選填]: GEO 衛星的名稱字串。"
+      }
+    }
+  },
+  "T": {
+    "title": "Transmit frequency (發射頻率配置)",
+    "usage": "- 配置 Modem 預定發射的中心頻率與頻寬，使天線端能計算正確的射頻 (RF) 參數。\n- **頻率換算邏輯**: 此處指定的頻率 (`tx_freq`) 通常是中頻 (IF)。天線端必須將此 IF 頻率與 `B` 指令中配置的 TX LO (BUC) 頻率相加（或依混頻架構計算），才能換算出最終發射至太空中的真實射頻 (RF) 頻率。\n- **多裝置支援**: 在具備多組發射鏈路（Multiple Tx devices）的系統中，Modem 應使用 `txDevice` 參數明確指定此頻率配置套用至哪一個硬體。",
+    "logic": "",
+    "suggestions": "- **法規邊界檢查**: ACU 收到 `T` 指令後，應結合 `R` (法規區域) 的設定，檢查該 RF 頻率是否落在當前法規許可的頻段內。若頻率違規，ACU 應立即透過 `s` 指令撤銷 `may_tx` 授權以策安全。\n- **硬體調諧聯鎖**: 對於電子掃描天線 (ESA) 或具備頻率補償功能的天線，此 RF 頻率是載入對應相位校準表（Phase Table）或增益補償曲線的關鍵依據，以確保發射波束的指向精度與功率平坦度。",
+    "examples": [
+      "T 1450.0 4.5",
+      "T 1450.0 4.5 txDevice=2"
+    ],
+    "parameters_raw": "*   **基本參數**:\n    1.  `tx_freq` (float) [必填]: 發射中心頻率 (MHz)。\n    2.  `tx_bw` (float) [必填]: 發射頻寬 (MHz)。\n*   **選填參數詳解 (Key-Value Pairs)**:\n    *   `txDevice` (int) [選填]: 指定發射硬體裝置的索引編號。若未指定，則預設為 `1`。\n*   **參數數量**: 2 (最少)",
+    "parsed_params": {
+      "positional": [
+        {
+          "name": "tx_freq",
+          "desc": "(float) [必填]: 發射中心頻率 (MHz)。"
+        },
+        {
+          "name": "tx_bw",
+          "desc": "(float) [必填]: 發射頻寬 (MHz)。"
+        }
+      ],
+      "kv": {
+        "tx_freq": "(float) [必填]: 發射中心頻率 (MHz)。",
+        "tx_bw": "(float) [必填]: 發射頻寬 (MHz)。",
+        "txDevice": "(int) [選填]: 指定發射硬體裝置的索引編號。若未指定，則預設為 `1`。"
+      }
+    }
+  },
+  "V": {
+    "title": "Supported OpenAMIP Commands (功能集交換)",
+    "usage": "- 用於 Modem 與天線端之間宣告各自支援的 OpenAMIP 指令集、參數數量與特定的鍵值對參數。這確保了通訊雙方在協議版本或功能擴充上的一致性。\n- **主動宣告**: Modem 在與天線建立連線後，應主動發送一系列 `V` 指令進行功能宣告。\n- **回應機制**: 收到天線發送的空 `v` 指令後，Modem 應重新發送其所有支援的 `V` 指令。\n- **結束標記**: 系列宣告必須以 `V end=1` 作為結束。\n- **內容範圍**: 支援的指令集應同時包含該設備「可發送」及「可接收並處理」的所有指令。\n- **語法結構**: `V <command> <nof_unnamed_parameters> <kv_list_supported_keys>`\n- **語法結構**: `V <command> <nof_unnamed_parameters> <kv_list_supported_keys>`",
+    "logic": "",
+    "suggestions": "- **動態兼容性**: ACU 應解析來自 Modem 的 `V` 指令集，並將其與自身功能進行比對。若發現關鍵指令（如 `F` 或 `S`）不匹配，ACU 應在日誌中報錯，或在回傳的 `v` 指令中進行適當的對應宣告。\n- **快取策略**: 建議 ACU 在連線期間快取 Modem 的宣告內容，避免重複解析。每當物理連線中斷重連後，應重新執行此交換程序。",
+    "examples": [
+      "V",
+      "V A 1",
+      "V B 2 rx2=1 tx2=1",
+      "V end=1"
+    ],
+    "parameters_raw": "*   **基本參數**:\n    1.  `command` (char) [選填]: 支援的指令類型字母代號。\n    2.  `nof_unnamed_parameters` (int) [選填]: 該指令所支援的位置參數（無名稱參數）之最大數量。\n*   **選填參數詳解 (Key-Value Pairs)**:\n    *   `<kv_list_supported_keys>` [選填]: 支援的鍵值對參數清單，所有值恆為 `1`。\n    *   `end=1` [選填]: 宣告結束的專用鍵值對。\n*   **參數數量**: 0 (僅作為請求時) 或最少 2",
+    "parsed_params": {
+      "positional": [
+        {
+          "name": "command",
+          "desc": "(char) [選填]: 支援的指令類型字母代號。"
+        },
+        {
+          "name": "nof_unnamed_parameters",
+          "desc": "(int) [選填]: 該指令所支援的位置參數（無名稱參數）之最大數量。"
+        }
+      ],
+      "kv": {
+        "command": "(char) [選填]: 支援的指令類型字母代號。",
+        "nof_unnamed_parameters": "(int) [選填]: 該指令所支援的位置參數（無名稱參數）之最大數量。"
+      }
+    }
+  },
+  "W": {
+    "title": "Where Interval (位置回報週期)",
+    "usage": "- 由 Modem 下達指令，配置天線端週期性回報其地理位置與運動姿態資訊 (`w` 指令) 的時間間隔。\n- **立即性**: 收到此指令後，天線應立即發送一次 `w` 訊息作為回應。\n- **週期性**: 隨後依照 `interval` 設定的秒數定期重複發送。\n- **停止回報**: 若 `interval` 設為 `0`，代表停止週期性回報。但天線於收到指令當下，或偵測到位置狀態顯著變更時，仍應執行單次回報。\n- **高頻需求**: 對於高動態終端（如航空器），Modem 可能要求回報頻率大於 1Hz，此時 `interval` 參數應使用浮點數（例如 `0.1` 代表每秒回報 10 次）。",
+    "logic": "",
+    "suggestions": "- **GPS 狀態聯鎖**: 若天線端的 GPS 訊號失效，ACU 在回報 `w` 訊息時應將「Location Valid」標記設為 0。建議當 GPS 狀態從「失效」轉為「有效」的瞬間，ACU 應主動觸發一次 `w` 回報。\n- **精確時間同步**: 若 Modem 需利用位置數據執行多普勒頻移補償 (Doppler Compensation)，ACU 應確保 `w` 指令中的時間戳記與座標數據具備高度同步性。",
+    "examples": [
+      "W 5",
+      "W 0.1",
+      "W 1 time=1293537618 utcOffset=18 clockStratum=1"
+    ],
+    "parameters_raw": "*   **基本參數**:\n    1.  `interval` (float) [必填]: 回報時間間隔（秒）。\n*   **選填參數詳解 (Key-Value Pairs)**:\n    *   `time` (float) [選填]: 指令發送時的 GPS 秒數 (seconds since GPS epoch)。\n    *   `utcOffset` (int) [選填]: 當前 UTC 時間與 GPS 時間的偏移量（秒）。\n    *   `leapNotify` (string) [選填]: 閏秒狀態預告。包含：\n    *   `noLeapSecond`: 無閏秒。\n    *   `lastMinOfDay61Sec`: 該日最後一分鐘將有 61 秒。\n    *   `lastMinOfDay59Sec`: 該日最後一分鐘將有 59 秒。\n    *   `notInSync`: 尚未同步閏秒資訊。\n    *   `clockStratum` (int) [選填]: 時鐘層級（1 至 16）。1 代表直接連接精密時鐘源，16 代表未同步。\n*   **參數數量**: 1 (最少)",
+    "parsed_params": {
+      "positional": [
+        {
+          "name": "interval",
+          "desc": "(float) [必填]: 回報時間間隔（秒）。"
+        }
+      ],
+      "kv": {
+        "interval": "(float) [必填]: 回報時間間隔（秒）。",
+        "time": "(float) [選填]: 指令發送時的 GPS 秒數 (seconds since GPS epoch)。",
+        "utcOffset": "(int) [選填]: 當前 UTC 時間與 GPS 時間的偏移量（秒）。",
+        "leapNotify": "(string) [選填]: 閏秒狀態預告。包含：",
+        "clockStratum": "(int) [選填]: 時鐘層級（1 至 16）。1 代表直接連接精密時鐘源，16 代表未同步。"
+      }
+    }
+  },
+  "Y": {
+    "title": "Miscellaneous and Custom Commands (雜項與自定義指令)",
+    "usage": "- 用於發送非同步的自定義訊息，或向天線端請求特定的擴充資訊與功能。\n- **廠商自定義**: 支援廠商自定義鍵值對，語法必須遵循 `<vendorname>:<keyname>=<value>`。鍵值可為 int, float, string, char 或 binary。\n- **標準擴充請求**: 透過 `extCmd` 鍵向天線請求特定資訊，包含：\n- `getConfigB`: 獲取天線支援的 Tx/Rx 頻段資訊。\n- `getConfigP`: 獲取天線支援的極化配置選項。\n- `getExtAntStatus`: 獲取擴充的天線狀態數據。\n- `getExtTransceiverStatus`: 獲取擴充的收發機 (Transceiver) 狀態數據。\n- **重複回報控制**: 透過 `extCmdRepeatInterval` 設定資訊回報的週期（秒），預設為 `0` (僅發送一次)。\n- **重啟預告**: 透過 `restartReason` 告知 ACU Modem 的重啟原因（如軟體更新或設定變更）與預計中斷時間 (`maxOutageDuration`)。",
+    "logic": "",
+    "suggestions": "- **日誌追蹤**: 由於 `Y` 指令通常涉及深度診斷與硬體配置，建議 ACU 在處理此類指令時進行完整記錄，以利後續現場問題排查。\n- **重啟同步**: 當收到預告重啟的 `Y` 指令時，ACU 應評估是否需同步執行本地重啟，或在預期中斷期間自動暫停所有週期性回報（如 `w` 或 `s`），以減少無效的重連嘗試。",
+    "examples": [
+      "Y extCmd=getConfigB",
+      "Y restartReason=modemSwUpdate maxOutageDuration=300",
+      "Y iDirect:specialCmd=123"
+    ],
+    "parameters_raw": "*   **基本參數**:\n    *   無\n*   **選填參數詳解 (Key-Value Pairs)**:\n    *   `extCmd` (string) [選填]: 請求類型。可選值：`{getConfigB, getConfigP, getExtAntStatus, getExtTransceiverStatus}`。\n    *   `extCmdRepeatInterval` (int) [選填]: 資訊回報重複間隔。\n    *   `restartReason` (string) [選填]: 重啟原因碼。包含：`{noRestart, modemSwUpdate, modemConfigUpdate, modemReboot, modemSwRestart}`。\n    *   `maxOutageDuration` (int) [選填]: 預計重啟中斷的最大持續時間。\n*   **參數數量**: 最少 1 個鍵值對",
+    "parsed_params": {
+      "positional": [],
+      "kv": {
+        "extCmd": "(string) [選填]: 請求類型。可選值：`{getConfigB, getConfigP, getExtAntStatus, getExtTransceiverStatus}`。",
+        "extCmdRepeatInterval": "(int) [選填]: 資訊回報重複間隔。",
+        "restartReason": "(string) [選填]: 重啟原因碼。包含：`{noRestart, modemSwUpdate, modemConfigUpdate, modemReboot, modemSwRestart}`。",
+        "maxOutageDuration": "(int) [選填]: 預計重啟中斷的最大持續時間。"
+      }
+    }
+  },
+  "a": {
+    "title": "Alive Interval (保持存活週期要求)",
+    "usage": "- 由天線端向 Modem 發出的請求，要求 Modem 定期發送 `L` (鎖定與發射授權) 訊息，以維持天線端的鏈路存活偵測 (Keepalive)。\n- **觸發機制**: 天線通常在建立物理連線 (如 TCP) 後主動發送此指令。\n- **斷線判定**: 建議 Modem 與天線雙方將斷線計時器設定為所請求週期的 **三倍**。例如：若天線發送 `a 2` (要求每 2 秒一次)，但天線超過 6 秒未收到來自 Modem 的任何 `L` 訊息，則應判定通訊中斷。\n- **停止要求**: `interval=0` 代表不要求週期性回報。",
+    "logic": "",
+    "suggestions": "- **通訊中斷保護**: 若判定 Keepalive 超時 (通訊中斷)，ACU 應立即自主撤銷當前的發射授權 (`may_tx = 0`)，並重置所有計時器，直到重新建立通訊。\n- **對稱監測**: ACU 應具備獨立的 Watchdog 機制，確保能同時處理來自 Modem 的 `A` 指令要求與自身的 `a` 指令要求。",
+    "examples": [
+      "a 2",
+      "a 0"
+    ],
+    "parameters_raw": "*   **基本參數**:\n    1.  `interval` (int) [必填]: 要求的回報重複間隔 (秒)。\n*   **選填參數詳解 (Key-Value Pairs)**:\n    *   無\n*   **參數數量**: 1",
+    "parsed_params": {
+      "positional": [
+        {
+          "name": "interval",
+          "desc": "(int) [必填]: 要求的回報重複間隔 (秒)。"
+        }
+      ],
+      "kv": {
+        "interval": "(int) [必填]: 要求的回報重複間隔 (秒)。"
+      }
+    }
+  },
+  "c": {
+    "title": "Conical scan setup (錐形掃描參數配置)",
+    "usage": "- 由天線端發送，回報執行錐形掃描 (Conical Scan) 時的特定物理執行參數（主要是各方向偏移的時間戳），並向 Modem 請求週期性的載噪比更新 (`C` 指令)。\n- **掃描時間偏移**: 前四個浮點數代表天線從先前指向座標，分別向四個象限 (-AZ, +EL, +AZ, -EL) 執行微小偏移掃描時的精確時間點 (UTC 或 GPS 秒數)。\n- **掃描幅度**: 方位角與仰角的偏移幅度由天線廠商預定，通常約為 ±0.25°。\n- **請求載噪比**: 天線透過設置第五個參數 (`reporting_rate`) 要求 Modem 以特定頻率 (Hz) 發送 `C` 指令。\n- **預設禁用**: 若未提供第五個參數，Modem 預設不會發送 `C` 訊息（即預設回報率為 0）。",
+    "logic": "",
+    "suggestions": "- **簡化實作**: 部分天線實作可能僅利用第五個參數來控制 `C` 指令的回報率，而將前四個時間參數設為 0。\n- **採樣匹配**: ACU 在設定回報率時，應確保其內部優化演算法的取樣頻率與 Modem 的發送頻率匹配，以避免在計算訊號峰值 (Peaking) 時產生相位落後。",
+    "examples": [
+      "c 0 0 0 0 10",
+      "c 1293537618.1 1293537618.2 1293537618.3 1293537618.4 20"
+    ],
+    "parameters_raw": "*   **基本參數**:\n    1.  `time_-AZ` (float): 方位角負向偏移之執行時間。\n    2.  `time_+EL` (float): 仰角正向偏移之執行時間。\n    3.  `time_+AZ` (float): 方位角正向偏移之執行時間。\n    4.  `time_-EL` (float): 仰角負向偏移之執行時間。\n    5.  `reporting_rate` (int): 要求 Modem 發送 `C` 指令的頻率 (Hz)。\n*   **選填參數詳解 (Key-Value Pairs)**:\n    *   無\n*   **參數數量**: 5",
+    "parsed_params": {
+      "positional": [
+        {
+          "name": "time_-AZ",
+          "desc": "(float): 方位角負向偏移之執行時間。"
+        },
+        {
+          "name": "time_-EL",
+          "desc": "(float): 仰角負向偏移之執行時間。"
+        },
+        {
+          "name": "reporting_rate",
+          "desc": "(int): 要求 Modem 發送 `C` 指令的頻率 (Hz)。"
+        }
+      ],
+      "kv": {
+        "time_-AZ": "(float): 方位角負向偏移之執行時間。",
+        "time_-EL": "(float): 仰角負向偏移之執行時間。",
+        "reporting_rate": "(int): 要求 Modem 發送 `C` 指令的頻率 (Hz)。"
+      }
+    }
+  },
+  "g": {
+    "title": "Status Response (狀態校驗回應)",
+    "usage": "- 由天線端發送，作為對 Modem `G` (Check satellite) 指令的立即回應。\n- **立即性**: 天線必須針對每一個收到的 `G` 指令，立即回傳一個單獨的 `g` 訊息。\n- **預測性**: 若 `G` 指令包含 `time` 參數，`g` 訊息所回報的狀態（如是否遮擋）必須反映該未來時刻的預算結果。\n- **格式對稱**: 其格式旨在鏡像 `s` (Status) 指令，但部分參數（如 Search Count）在校驗場景下不具意義，應設為 0。\n- **功能定義**: \"Not functional\" 代表天線無法以此配置運作（如配置非法或硬體損壞）；\"Modem must not transmit\" 代表偵測到遮擋、馬達失步或極化角超限。",
+    "logic": "",
+    "suggestions": "- **虛擬判定**: ACU 應確保 `g` 指令的判斷過程僅在軟體層面（軌道預估與遮擋圖比對）執行，絕對不可觸發物理硬體動作。\n- **預警連動**: 若 `g` 訊息回報即將遮擋 (`blockTime`)，ACU 內部的切換邏輯應開始準備可能的衛星波束切換程序。",
+    "examples": [
+      "g 1 1 0 0",
+      "g 1 0 0 0 18 blockTime=120",
+      "g 1 1 0 0 0 1 1 statusCode=20"
+    ],
+    "parameters_raw": "*   **基本參數**:\n    1.  `functional` (binary) [必填]: 天線功能性。1 為正常，0 為無法以此配置運作。\n    2.  `may_tx` (binary) [必填]: 預期發射授權。1 為允許發射，0 為禁止發射（如發生遮擋）。\n    3.  `search_cnt` (int) [必填]: 搜尋計數。在回應 `G` 指令時恆設為 `0`。\n    4.  `tx_disabled` (binary) [必填]: 對應 `N` 指令之測試模式狀態。1 為已成功進入測試位向且發射功率已被吸收/導向假負載，0 為尚未進入。\n*   **選填參數詳解 (Key-Value Pairs)**:\n    *   `status_code` (int) [選填]: 列舉詳細狀態碼（0 至 65535）。\n    *   `RF_chains` (int) [選填]: 終端支援的射頻鏈路總數。\n    *   `active_RF_chain_index` (int) [選填]: 當前啟用的鏈路索引。\n    *   `blockTime` (kv-pair, int) [選填]: 預計發生遮擋的剩餘秒數。通常與 status code 18 配合使用。\n    *   `statusCode` (kv-pair, int) [選填]: 額外的詳細狀態碼。\n*   **參數數量**: 最少 4",
+    "parsed_params": {
+      "positional": [
+        {
+          "name": "functional",
+          "desc": "(binary) [必填]: 天線功能性。1 為正常，0 為無法以此配置運作。"
+        },
+        {
+          "name": "may_tx",
+          "desc": "(binary) [必填]: 預期發射授權。1 為允許發射，0 為禁止發射（如發生遮擋）。"
+        },
+        {
+          "name": "search_cnt",
+          "desc": "(int) [必填]: 搜尋計數。在回應 `G` 指令時恆設為 `0`。"
+        },
+        {
+          "name": "tx_disabled",
+          "desc": "(binary) [必填]: 對應 `N` 指令之測試模式狀態。1 為已成功進入測試位向且發射功率已被吸收/導向假負載，0 為尚未進入。"
+        }
+      ],
+      "kv": {
+        "functional": "(binary) [必填]: 天線功能性。1 為正常，0 為無法以此配置運作。",
+        "may_tx": "(binary) [必填]: 預期發射授權。1 為允許發射，0 為禁止發射（如發生遮擋）。",
+        "search_cnt": "(int) [必填]: 搜尋計數。在回應 `G` 指令時恆設為 `0`。",
+        "tx_disabled": "(binary) [必填]: 對應 `N` 指令之測試模式狀態。1 為已成功進入測試位向且發射功率已被吸收/導向假負載，0 為尚未進入。",
+        "status_code": "(int) [選填]: 列舉詳細狀態碼（0 至 65535）。",
+        "RF_chains": "(int) [選填]: 終端支援的射頻鏈路總數。",
+        "active_RF_chain_index": "(int) [選填]: 當前啟用的鏈路索引。",
+        "blockTime": "(kv-pair, int) [選填]: 預計發生遮擋的剩餘秒數。通常與 status code 18 配合使用。",
+        "statusCode": "(kv-pair, int) [選填]: 額外的詳細狀態碼。"
+      }
+    }
+  },
+  "i": {
+    "title": "Identify (ACU 設備識別)",
+    "usage": "- 由天線端發送，向 Modem 告知其設備製造商、型號及相關硬體詳細資訊。\n- **回應機制**: 當天線收到 Modem 發送的 `I` 指令（無論是否帶參數）後，預期應回應此 `i` 指令以交換設備資訊。\n- **主動宣告**: 在與 Modem 初始連線建立後，ACU 預期應主動發送此訊息，無需等待 Modem 請求。\n- **廠商自定義**: 支援透過鍵值對擴充廠商特定的診斷資訊（如序號、軟體版本）。",
+    "logic": "",
+    "suggestions": "- **版本管理**: ACU 應在 `i` 訊息中明確提供 `antennaSwRev`。這對於 Modem 端判斷通訊協議相容性或自動切換特定的優化邏輯至關重要。\n- **資產追蹤**: 建議在 `antennaSerialNo` 參數中填寫全球唯一的硬體序號，以便在衛星網路管理系統 (NMS) 中執行遠端資產識別與維修記錄。",
+    "examples": [
+      "i Yoyodyne 1234",
+      "i Yoyodyne Yoyo1 antennaSerialNo=13478 antennaSwRev=1.5.0",
+      "i Yoyodyne Yoyo1 Yoyodyne:opid=123"
+    ],
+    "parameters_raw": "*   **基本參數**:\n    1.  `manufacturer` (string) [必填]: 天線製造商名稱。\n    2.  `model` (string) [必填]: 天線型號。\n*   **選填參數詳解 (Key-Value Pairs)**:\n    *   `rfTermType` (int) [選填]: 由網路營運商分配的射頻終端類型識別碼 (範圍 1 至 32767)。\n    *   `antennaSerialNo` (string) [選填]: 天線硬體唯一序號。\n    *   `antennaSwRev` (string) [選填]: ACU 內部軟體版本號。\n    *   `<vendorname>:<keyname>` (kv-pair): 廠商自定義擴充參數。\n*   **參數數量**: 最少 2",
+    "parsed_params": {
+      "positional": [
+        {
+          "name": "manufacturer",
+          "desc": "(string) [必填]: 天線製造商名稱。"
+        },
+        {
+          "name": "model",
+          "desc": "(string) [必填]: 天線型號。"
+        }
+      ],
+      "kv": {
+        "manufacturer": "(string) [必填]: 天線製造商名稱。",
+        "model": "(string) [必填]: 天線型號。",
+        "rfTermType": "(int) [選填]: 由網路營運商分配的射頻終端類型識別碼 (範圍 1 至 32767)。",
+        "antennaSerialNo": "(string) [選填]: 天線硬體唯一序號。",
+        "antennaSwRev": "(string) [選填]: ACU 內部軟體版本號。"
+      }
+    }
+  },
+  "q": {
+    "title": "ESD Info (能量發散密度資訊)",
+    "usage": "- 由天線端定期發送，提供 Modem 執行 **EIRP (等效同向輻射功率)** 或 **ESD (能量發散密度)** 計算所需的關鍵物理參數。這確保了系統發射功率能動態符合不同區域的法規限制。\n- **回報觸發**: 天線依照先前收到 `R` 指令中所設定的 `reportingInterval` 週期性發送此訊息。若未設定週期，則僅針對 `R` 指令回應一次。\n- **計算聯鎖**: Modem 需根據 `q` 訊息中的 `esdMax` (目前最大允許 ESD)、符號率 (Rs) 與射頻鏈路增益資訊，精確動態調整其輸出功率，公式如下：\n`esdMax = eirp - 10log(Rs / bandUnits)`\n- **動態變量**: 對於電子掃描相控陣列 (ESA)，`G/T` 與 `EIRP` 會隨掃描角度與掃描損失動態變化，ACU 必須提供即時的換算數據。",
+    "logic": "",
+    "suggestions": "- **溫度補償增益**: 由於收發機 (Transceiver) 增益受環境溫度影響顯著，ACU 應回報精確的 `transceiverTemperature`，使 Modem 能執行高精度的閉環功率控制 (Closed-loop power control)。\n- **指向精度損耗**: 建議 ACU 在計算回報的 `eirp` 時，應將指向誤差 (Pointing Error) 造成的增益損失納入考量，以確保在所有條件下均不超過法規上限。",
+    "examples": [
+      "q esdMax=23.1 gt=4.6 eirp=17.0 bandUnits=400",
+      "q skewAngle=15.0 transceiverTemperature=45.3 transceiverPower=14.2 antennaAz=30.2 antennaEl=50.3"
+    ],
+    "parameters_raw": "*   **基本參數**:\n    1.  `esdMax` (float) [必填]: 當前允許的峰值 ESD (dBW/bandUnits)。若未指定 `bandUnits`，預設為 1MHz。\n    2.  `gt` (float) [必填]: 當前指向角度下之 G/T 值 (dB/K)。\n    3.  `eirp` (float) [必填]: 當前最大可執行 EIRP (dBW)。\n    4.  `bandUnits` (int) [必填]: 法規頻寬單位 (kHz)，如 40, 400 或 1000。\n    5.  `skewAngle` (float) [必填]: 當前物理極化偏角（度）。\n    6.  `transceiverTemperature` (float) [必填]: 收發機當前攝氏溫度。\n    7.  `transceiverPower` (float) [必填]: 收發機功率檢波器讀值 (dB)。\n    8.  `antennaAz` (float) [必填]: 天線目前的方位角（用於換算天線罩損耗 Radome Loss）。\n    9.  `antennaEl` (float) [必填]: 天線目前的仰角。\n*   **選填參數詳解 (Key-Value Pairs)**:\n    *   無\n*   **參數數量**: 最少 2",
+    "parsed_params": {
+      "positional": [
+        {
+          "name": "esdMax",
+          "desc": "(float) [必填]: 當前允許的峰值 ESD (dBW/bandUnits)。若未指定 `bandUnits`，預設為 1MHz。"
+        },
+        {
+          "name": "gt",
+          "desc": "(float) [必填]: 當前指向角度下之 G/T 值 (dB/K)。"
+        },
+        {
+          "name": "eirp",
+          "desc": "(float) [必填]: 當前最大可執行 EIRP (dBW)。"
+        },
+        {
+          "name": "bandUnits",
+          "desc": "(int) [必填]: 法規頻寬單位 (kHz)，如 40, 400 或 1000。"
+        },
+        {
+          "name": "skewAngle",
+          "desc": "(float) [必填]: 當前物理極化偏角（度）。"
+        },
+        {
+          "name": "transceiverTemperature",
+          "desc": "(float) [必填]: 收發機當前攝氏溫度。"
+        },
+        {
+          "name": "transceiverPower",
+          "desc": "(float) [必填]: 收發機功率檢波器讀值 (dB)。"
+        },
+        {
+          "name": "antennaAz",
+          "desc": "(float) [必填]: 天線目前的方位角（用於換算天線罩損耗 Radome Loss）。"
+        },
+        {
+          "name": "antennaEl",
+          "desc": "(float) [必填]: 天線目前的仰角。"
+        }
+      ],
+      "kv": {
+        "esdMax": "(float) [必填]: 當前允許的峰值 ESD (dBW/bandUnits)。若未指定 `bandUnits`，預設為 1MHz。",
+        "gt": "(float) [必填]: 當前指向角度下之 G/T 值 (dB/K)。",
+        "eirp": "(float) [必填]: 當前最大可執行 EIRP (dBW)。",
+        "bandUnits": "(int) [必填]: 法規頻寬單位 (kHz)，如 40, 400 或 1000。",
+        "skewAngle": "(float) [必填]: 當前物理極化偏角（度）。",
+        "transceiverTemperature": "(float) [必填]: 收發機當前攝氏溫度。",
+        "transceiverPower": "(float) [必填]: 收發機功率檢波器讀值 (dB)。",
+        "antennaAz": "(float) [必填]: 天線目前的方位角（用於換算天線罩損耗 Radome Loss）。",
+        "antennaEl": "(float) [必填]: 天線目前的仰角。"
+      }
+    }
+  },
+  "r": {
+    "title": "Reference Frequency (參考頻率需求)",
+    "usage": "- 由天線端發送，告知 Modem 其內部的 BUC 或 LNB 是否需要由 Modem 提供外部參考時鐘源（通常為 10 MHz）。\n- **應用範圍**: 透過參數指定該參考頻率需存在於接收鏈路 (R)、發射鏈路 (T) 或兩者均需要 (B)。\n- **頻率數值**: 參數以 MHz 為單位定義要求的頻率。",
+    "logic": "",
+    "suggestions": "- **鎖定檢測**: 若 ACU 配置為需要外部參考，則應在硬體層級監測該訊號的品質。若偵測到外部參考缺失或頻率偏移過大，ACU 應在 `s` 狀態訊息中回報 `RF Configuration Error (code 13)` 並撤銷發射授權。\n- **連動控制**: 收到此指令後，Modem 預期應自動開啟其同軸電纜接口上的 10MHz 注入功能。",
+    "examples": [
+      "r 10 B",
+      "r 10 T"
+    ],
+    "parameters_raw": "*   **基本參數**:\n    1.  `frequency` (int) [必填]: 要求之參考頻率值 (MHz)。通常為 10。\n    2.  `used_by` (string) [必填]: 參考頻率的應用範圍。可選值：`R` (僅接收 Rx), `T` (僅發射 Tx), `B` (兩者均需要 Both)。\n*   **選填參數詳解 (Key-Value Pairs)**:\n    *   無\n*   **參數數量**: 2",
+    "parsed_params": {
+      "positional": [
+        {
+          "name": "frequency",
+          "desc": "(int) [必填]: 要求之參考頻率值 (MHz)。通常為 10。"
+        },
+        {
+          "name": "used_by",
+          "desc": "(string) [必填]: 參考頻率的應用範圍。可選值：`R` (僅接收 Rx), `T` (僅發射 Tx), `B` (兩者均需要 Both)。"
+        }
+      ],
+      "kv": {
+        "frequency": "(int) [必填]: 要求之參考頻率值 (MHz)。通常為 10。",
+        "used_by": "(string) [必填]: 參考頻率的應用範圍。可選值：`R` (僅接收 Rx), `T` (僅發射 Tx), `B` (兩者均需要 Both)。"
+      }
+    }
+  },
+  "s": {
+    "title": "Status (核心運行狀態)",
+    "usage": "- OpenAMIP 協議中最核心的監控訊息。ACU 定期向 Modem 回報天線的硬體可用性、法規授權狀態、搜尋進度與詳細故障診斷碼。\n- **回報觸發**: \n1. **立即回應**: 在收到 Modem 的 `F` (Find) 指令後，必須於 10 毫秒內回傳初始狀態。\n2. **狀態變更**: 當 `functional` (功能性) 或 `may_tx` (發射授權) 狀態發生變更時立即發送。\n3. **週期性**: 依照 Modem 透過 `A` 指令設定的週期定期發送。\n- **發射授權核心**: 指令中的 `may_tx` 參數是 Modem 能否開啟射頻 (RF) 發射的唯一最終判斷依據。Modem 必須在收到 `may_tx=0` 後的 100 毫秒內停止發射。\n- **狀態定義**:\n- `functional=0` (Not functional): 代表天線發生致命機械故障、配置非法或操作員手動干預，導致無法運作。\n- `may_tx=0` (Modem must not transmit): 代表天線功能正常但暫時不具備發射條件（如：搜尋衛星中、偵測到物理遮擋、正在執行電纜解繞、或極化角超限）。",
+    "logic": "",
+    "suggestions": "- **安全聯鎖機制**: ACU 內部的「發射許可計算邏輯」應具備最高優先權。若檢測到任何安全風險（如進入遮擋區），應在通知硬體執行靜音動作的同時，同步發送 `s` 指令通知 Modem，確保雙重保險。\n- **搜尋進度統計**: 建議 ACU 精確累加並回報 `search_cnt`，這能讓系統維運人員透過 Modem 介面直觀地判斷天線是否在當前環境下頻繁搜尋失敗。",
+    "examples": [
+      "s 1 0 1 0 8",
+      "s 1 1 0 0 0",
+      "s 1 0 0 0 18 blockTime=45",
+      "s 0 0 1 0 11 statusCode=12 statusCode=25"
+    ],
+    "parameters_raw": "*   **基本參數**:\n    1.  `functional` (binary) [必填]: 系統可用性。1 為正常，0 為致命故障。\n    2.  `may_tx` (binary) [必填]: 法律/安全發射許可。1 為允許，0 為禁止。\n    3.  `search_cnt` (int) [必填]: 自收到上一次 `F` 指令以來，執行完整搜尋掃描的次數。鎖定成功後應停止增加。\n    4.  `tx_disabled` (binary) [選填]: 測試模式狀態。1 為已響應 `N` 指令進入測試位向，0 為否。\n    5.  `status_code` (int) [選填]: 16-bit 詳細狀態編碼。常見代碼包含：`0` (正常運作), `1` (電纜解繞), `2` (進入遮擋區), `8` (衛星搜尋中), `18` (遮擋預警)。(其餘代碼請參閱規範 Table 2-3)。\n*   **選填參數詳解 (Key-Value Pairs)**:\n    *   `RF_chains` (int) [選填]: 多鏈路系統之統計。\n    *   `active_RF_chain_index` (int) [選填]: 當前索引。\n    *   `blockTime` (int) [選填]: 距離預計發生遮擋的剩餘秒數。\n    *   `statusCode` (int) [選填]: 用於回報額外的複合式故障代碼。\n*   **參數數量**: 最少 3 (舊版) 或 4 (v1.17)",
+    "parsed_params": {
+      "positional": [
+        {
+          "name": "functional",
+          "desc": "(binary) [必填]: 系統可用性。1 為正常，0 為致命故障。"
+        },
+        {
+          "name": "may_tx",
+          "desc": "(binary) [必填]: 法律/安全發射許可。1 為允許，0 為禁止。"
+        },
+        {
+          "name": "search_cnt",
+          "desc": "(int) [必填]: 自收到上一次 `F` 指令以來，執行完整搜尋掃描的次數。鎖定成功後應停止增加。"
+        },
+        {
+          "name": "tx_disabled",
+          "desc": "(binary) [選填]: 測試模式狀態。1 為已響應 `N` 指令進入測試位向，0 為否。"
+        },
+        {
+          "name": "status_code",
+          "desc": "(int) [選填]: 16-bit 詳細狀態編碼。常見代碼包含：`0` (正常運作), `1` (電纜解繞), `2` (進入遮擋區), `8` (衛星搜尋中), `18` (遮擋預警)。(其餘代碼請參閱規範 Table 2-3)。"
+        }
+      ],
+      "kv": {
+        "functional": "(binary) [必填]: 系統可用性。1 為正常，0 為致命故障。",
+        "may_tx": "(binary) [必填]: 法律/安全發射許可。1 為允許，0 為禁止。",
+        "search_cnt": "(int) [必填]: 自收到上一次 `F` 指令以來，執行完整搜尋掃描的次數。鎖定成功後應停止增加。",
+        "tx_disabled": "(binary) [選填]: 測試模式狀態。1 為已響應 `N` 指令進入測試位向，0 為否。",
+        "status_code": "(int) [選填]: 16-bit 詳細狀態編碼。常見代碼包含：`0` (正常運作), `1` (電纜解繞), `2` (進入遮擋區), `8` (衛星搜尋中), `18` (遮擋預警)。(其餘代碼請參閱規範 Table 2-3)。",
+        "RF_chains": "(int) [選填]: 多鏈路系統之統計。",
+        "active_RF_chain_index": "(int) [選填]: 當前索引。",
+        "blockTime": "(int) [選填]: 距離預計發生遮擋的剩餘秒數。",
+        "statusCode": "(int) [選填]: 用於回報額外的複合式故障代碼。"
+      }
+    }
+  },
+  "v": {
+    "title": "Supported OpenAMIP Commands (功能集交換)",
+    "usage": "- 由天線端發送，向 Modem 宣告其所支援處理（接收）或發送的 OpenAMIP 指令集、參數數量上限與特定的鍵值對參數。\n- **主動交換**: ACU 在與 Modem 建立連線後，預期應主動發送一系列 `v` 指令進行功能宣告。\n- **回應機制**: 當 ACU 收到 Modem 發送的空 `V` 指令時，必須重新發送其所有支援的 `v` 宣告訊息。\n- **結束標記**: 所有的功能宣告指令系列必須以 `v end=1` 作為結尾。\n- **功能範圍**: 宣告內容應包含 ACU 能夠解析處理的所有大寫指令，以及 ACU 會發送給 Modem 的所有小寫指令。\n- **語法結構**: `v <command> <nof_unnamed_parameters> <kv_list_supported_keys>`\n- **語法結構**: `v <command> <nof_unnamed_parameters> <kv_list_supported_keys>`",
+    "logic": "",
+    "suggestions": "- **動態相容性確認**: ACU 應利用此機制告知 Modem 其對 v1.17 新參數（如 `blockTime`）的支援能力，避免 Modem 發送天線無法理解的擴充鍵值。\n- **重連處理**: 建議在每次 TCP 鏈路重置後執行完整的 `v` 交換，以確保軟體版本更新或設定變更後的功能一致性。",
+    "examples": [
+      "v",
+      "s",
+      "v s 4 blockTime=1 statusCode=1",
+      "v end=1"
+    ],
+    "parameters_raw": "*   **基本參數**:\n    1.  `command` (char) [選填]: 支援的指令類型字母代號。\n    2.  `nof_unnamed_parameters` (int) [選填]: 該指令所支援的位置參數（無名稱參數）之最大數量。\n*   **選填參數詳解 (Key-Value Pairs)**:\n    *   `<kv_list_supported_keys>` [選填]: 支援的鍵值對參數清單，所有值恆為 `1`。\n    *   `end=1` [選填]: 宣告結束的專用鍵值對。\n*   **參數數量**: 0 (僅作為請求時) 或最少 2",
+    "parsed_params": {
+      "positional": [
+        {
+          "name": "command",
+          "desc": "(char) [選填]: 支援的指令類型字母代號。"
+        },
+        {
+          "name": "nof_unnamed_parameters",
+          "desc": "(int) [選填]: 該指令所支援的位置參數（無名稱參數）之最大數量。"
+        }
+      ],
+      "kv": {
+        "command": "(char) [選填]: 支援的指令類型字母代號。",
+        "nof_unnamed_parameters": "(int) [選填]: 該指令所支援的位置參數（無名稱參數）之最大數量。"
+      }
+    }
+  },
+  "w": {
+    "title": "Where (地理位置與運動姿態)",
+    "usage": "- 由天線端定期發送，回報載體目前的精確地理座標、海拔高度、運動速度及三軸姿態（俯仰、橫搖、偏航）。這些數據是 Modem 執行都卜勒頻移補償 (Doppler Compensation) 與波束切換管理的關鍵基礎。\n- **回報觸發**: 依照 Modem 透過 `W` 指令設定的週期定期發送。若內部 GPS 狀態從「失效 (invalid)」變更為「有效 (valid)」，ACU 應立即主動發送一次回報。\n- **數據有效性標記**: 若 ACU 目前無法獲取有效的導航數據，首個參數 `location_valid` 必須設為 `0`，後續剩餘參數可填充為 `0`。\n- **精度規範**: 建議經緯度數值應維持 6 至 8 位小數。若 fractional part 為 0，可省略小數點以整數表示。\n- **姿態定義**:\n- `pitch`: 俯仰角。正值代表向上 (up)，負值代表向下 (down)。\n- `roll`: 橫搖角。正值代表向右舷 (starboard) 傾斜，負值代表向左舷 (port) 傾斜。\n- `yaw`: 偏航角。正值代表向右舷傾斜，負值代表向左舷傾斜。\n- `skewAngle`: 物理極化偏角。面對衛星時，順時針方向為正。",
+    "logic": "",
+    "suggestions": "- **數據同步快照**: ACU 應確保回報的經緯度與姿態數據是在同一極短時間窗口內取樣的「快照」，以避免高動態環境下因數據不同步導致的指向計算偏差。\n- **時間戳記必要性**: `time` 參數對於都卜勒補償至關重要。若 ACU 無法提供精確的 GPS 時間，應將其設為 `0`，但這將導致 Modem 可能無法執行高精度的頻率補償。",
+    "examples": [
+      "w 1 -10.123456 20.235678 123456789 100 91.0 5.5 0.1 -0.5 91.0 15.5",
+      "w 0 0 0 0"
+    ],
+    "parameters_raw": "*   **基本參數**:\n    1.  `location_valid` (binary) [必填]: 1=有效, 0=無效。\n    2.  `lat` (float): 緯度（度）。-90.0 至 90.0，南緯為負。\n    3.  `lon` (float): 經度（度）。-360.0 至 360.0，西經為負。\n    4.  `time` (float): GPS 秒數 (seconds since GPS epoch)。\n    5.  `alt` (float): 海拔高度（公尺）。若未知則設為 0。\n    6.  `heading` (float): 載體相對於真北的航向角（度）。\n    7.  `speed` (float): GPS 計算的運動速度 (m/s)。\n    8.  `pitch` (float): 俯仰角。\n    9.  `roll` (float): 橫搖角。\n    10.  `yaw` (float): 偏航角。\n    11.  `skewAngle` (float): 物理極化偏角（度）。\n*   **選填參數詳解 (Key-Value Pairs)**:\n    *   無\n*   **參數數量**: 最少 4 (僅位置) 或 11 (完整姿態)",
+    "parsed_params": {
+      "positional": [
+        {
+          "name": "location_valid",
+          "desc": "(binary) [必填]: 1=有效, 0=無效。"
+        },
+        {
+          "name": "lat",
+          "desc": "(float): 緯度（度）。-90.0 至 90.0，南緯為負。"
+        },
+        {
+          "name": "lon",
+          "desc": "(float): 經度（度）。-360.0 至 360.0，西經為負。"
+        },
+        {
+          "name": "time",
+          "desc": "(float): GPS 秒數 (seconds since GPS epoch)。"
+        },
+        {
+          "name": "alt",
+          "desc": "(float): 海拔高度（公尺）。若未知則設為 0。"
+        },
+        {
+          "name": "heading",
+          "desc": "(float): 載體相對於真北的航向角（度）。"
+        },
+        {
+          "name": "speed",
+          "desc": "(float): GPS 計算的運動速度 (m/s)。"
+        },
+        {
+          "name": "pitch",
+          "desc": "(float): 俯仰角。"
+        },
+        {
+          "name": "roll",
+          "desc": "(float): 橫搖角。"
+        },
+        {
+          "name": "yaw",
+          "desc": "(float): 偏航角。"
+        },
+        {
+          "name": "skewAngle",
+          "desc": "(float): 物理極化偏角（度）。"
+        }
+      ],
+      "kv": {
+        "location_valid": "(binary) [必填]: 1=有效, 0=無效。",
+        "lat": "(float): 緯度（度）。-90.0 至 90.0，南緯為負。",
+        "lon": "(float): 經度（度）。-360.0 至 360.0，西經為負。",
+        "time": "(float): GPS 秒數 (seconds since GPS epoch)。",
+        "alt": "(float): 海拔高度（公尺）。若未知則設為 0。",
+        "heading": "(float): 載體相對於真北的航向角（度）。",
+        "speed": "(float): GPS 計算的運動速度 (m/s)。",
+        "pitch": "(float): 俯仰角。",
+        "roll": "(float): 橫搖角。",
+        "yaw": "(float): 偏航角。",
+        "skewAngle": "(float): 物理極化偏角（度）。"
+      }
+    }
+  },
+  "y": {
+    "title": "Ext/Custom Response (ACU 擴充回應)",
+    "usage": "- 由天線端發送，作為對 Modem `Y` 指令（帶有 `extCmd` 鍵）的非同步回應，或用於主動向 Modem 推送廠商自定義的擴充診斷數據。\n- **請求對應**: 當收到帶有特定請求（如 `extCmd=getConfigB`）的 `Y` 指令後，ACU 預期應回傳帶有 `replyTo` 鍵的 `y` 訊息以進行關聯。\n- **識別機制**: `replyTo` 的值必須精確匹配原始請求的指令名稱（例如：`getConfigB`, `getConfigP`, `getExtAntStatus`, `getExtTransceiverStatus`）。\n- **廠商自定義**: 任何不屬於標準規範的擴充訊息，必須在鍵名前加上廠商識別前綴（語法同 `Y` 指令）。",
+    "logic": "",
+    "suggestions": "- **精確頻段宣告**: 在回應 `getConfigB` 時，ACU 應完整回報所有支援的本地振盪器 (LO) 頻率範圍、起始頻率、終止頻率及頻譜反轉狀態 (`rx(N)Band(M)Inv`)。這能使 Modem 自動適配不同的 LNB/BUC 組合，無需人工手動配置。\n- **詳細狀態回饋**: 針對 `getExtAntStatus`，建議 ACU 回報包含目前的目標座標 (`antTrgAz`, `antTrgEl`) 與實際座標的誤差值 (`antErrAz`, `antErrEl`)，這對於遠端分析天線指向精度至關重要。",
+    "examples": [
+      "y replyTo=getConfigB rx1Band1LO=17300.0 rx1Band1Start=18250.0 rx1Band1Stop=18750.0 rx1Band1Active=1",
+      "y replyTo=getConfigP rx1PolOpts=LRHV rx1PolActive=V tx1PolOpts=LR tx1PolActive=R",
+      "y replyTo=getExtAntStatus antAbsAz=87.50 antAbsEl=52.00 antMD=tracking antStats=ok"
+    ],
+    "parameters_raw": "*   **基本參數**:\n    *   無\n*   **選填參數詳解 (Key-Value Pairs)**:\n    *   `replyTo` (string) [選填]: 指向原始請求指令。\n    *   `rx(N)Band(M)LO` (float) [選填]: 第 N 個接收裝置第 M 個頻段的 LO 頻率。\n    *   `rx(N)Band(M)Start` / `rx(N)Band(M)Stop` (float) [選填]: 該頻段的起訖頻率。\n    *   `rx(N)PolOpts` (string) [選填]: 支援的極化選項組合（如 `LRHV`, `X`, `C`）。\n    *   `rx(N)PolActive` (char) [選填]: 目前啟用的極化狀態。\n*   **參數數量**: 最少 1 個鍵值對",
+    "parsed_params": {
+      "positional": [],
+      "kv": {
+        "replyTo": "(string) [選填]: 指向原始請求指令。"
+      }
+    }
+  }
+};
+
+        const SCENARIO_STEPS = [
+            { type: "note", target: "over M,A", text: "【階段一】 建立通訊與參數配置 (Initialization & Provisioning)" },
+            { type: "rect_start", color: "rgb(20, 30, 45)" },
+            { 
+                type: "expandable", 
+                id: "stage1_init",
+                from: "M", to: "A", 
+                summary: "發送參數與配置 (A, I, V, a, i, v, r, S, O, P, B, H, K 等)",
+                children: [
+                    { from: "M", to: "A", cmdKey: "A", text: "A 10 (設定回報間隔)" },
+                    { from: "M", to: "A", cmdKey: "I", text: "I iDirect 5100 (宣告身分)" },
+                    { from: "M", to: "A", cmdKey: "V", text: "V B 2 rx2=1 tx2=1 (能力協商)" },
+                    { from: "A", to: "M", cmdKey: "a", text: "a 60 (要求心跳)" },
+                    { from: "A", to: "M", cmdKey: "i", text: "i YoyoDyne 1234 (宣告身分)" },
+                    { from: "A", to: "M", cmdKey: "v", text: "v s 4 blockTime=1 (功能宣告)" },
+                    { from: "A", to: "M", cmdKey: "r", text: "r 10 B (參考頻率需求)" },
+                    { from: "M", to: "A", cmdKey: "S", text: "S -20.1 1.0 3.5 (配置衛星)" },
+                    { from: "M", to: "A", cmdKey: "O", text: "O ISS (ZARYA)... (配置TLE)" },
+                    { from: "M", to: "A", cmdKey: "P", text: "P L R (極化配置)" },
+                    { from: "M", to: "A", cmdKey: "B", text: "B 18000.500... (LO頻率)" },
+                    { from: "M", to: "A", cmdKey: "H", text: "H 1123.321 0.256 (IF與頻寬)" },
+                    { from: "M", to: "A", cmdKey: "K", text: "K 45 15 (偏角限制)" }
+                ]
+            },
+            { type: "action", from: "M", to: "A", cmdKey: "F", text: "F time=1293537618 (下達搜尋衛星指令)" },
+            { type: "rect_end" },
+            
+            { type: "note", target: "over M,A", text: "【階段二】 初始狀態回應 (Initial Status Response)" },
+            { type: "rect_start", color: "rgb(30, 45, 30)" },
+            { type: "note", target: "right of A", text: "必須在 10 毫秒 (ms) 內回應" },
+            { type: "action", from: "A", to: "M", cmdKey: "s", text: "s 1 0 1 0 8 (反映新參數鎖定狀態，此時為 0)" },
+            { type: "rect_end" },
+            
+            { type: "note", target: "over M,A", text: "【階段三】 衛星搜尋與鎖定 (Satellite Hunting & Locking)" },
+            { type: "rect_start", color: "rgb(20, 35, 50)" },
+            { type: "note", target: "over A", text: "天線開始轉動，執行指向與追蹤" },
+            { type: "action", from: "A", to: "M", cmdKey: "s", text: "s 1 1 1 0 (天線成功鎖定衛星)" },
+            { type: "action", from: "M", to: "A", cmdKey: "L", text: "L 1 1 networkStatus=online (Modem 偵測到下游載波鎖定)" },
+            { type: "rect_end" },
+            
+            { type: "note", target: "over M,A", text: "【階段四】 定期監控與連線維持 (Keepalive & Monitoring)" },
+            { type: "rect_start", color: "rgb(30, 30, 30)" },
+            { type: "loop_start", text: "定期心跳與隨時監控" },
+            { type: "action", from: "A", to: "M", cmdKey: "s", text: "s 1 1 1 0 (定期回報狀態)" },
+            { type: "action", from: "M", to: "A", cmdKey: "L", text: "L 1 1 (定期回報 Lock)" },
+            { type: "loop_end" },
+            { type: "rect_end" },
+
+            { type: "note", target: "over M,A", text: "【階段五】 擴充資訊查詢與虛擬指向 (Optional)" },
+            { type: "rect_start", color: "rgb(45, 30, 45)" },
+            { 
+                type: "expandable", 
+                id: "stage5_1",
+                from: "M", to: "A", 
+                summary: "查詢 GPS 位置與 RF 狀態 (W, R)",
+                children: [
+                    { from: "M", to: "A", cmdKey: "W", text: "W 1 (查詢GPS位置)" },
+                    { from: "M", to: "A", cmdKey: "R", text: "R regulatoryRegime=... (查詢RF狀態)" }
+                ]
+            },
+            { 
+                type: "expandable", 
+                id: "stage5_2",
+                from: "A", to: "M", 
+                summary: "回報 GPS 位置與 RF 狀態 (w, q)",
+                children: [
+                    { from: "A", to: "M", cmdKey: "w", text: "w 1 -10.123 20.235... (回報位置)" },
+                    { from: "A", to: "M", cmdKey: "q", text: "q esdMax=23.1 gt=4.6... (回報RF指標)" }
+                ]
+            },
+            { 
+                type: "expandable", 
+                id: "stage5_3",
+                from: "M", to: "A", 
+                summary: "虛擬指向與特殊控制 (G, M)",
+                children: [
+                    { from: "M", to: "A", cmdKey: "G", text: "G time=1293537618 (遮擋測試)" },
+                    { from: "M", to: "A", cmdKey: "M", text: "M txMuteState=enable (發射靜音)" }
+                ]
+            },
+            { type: "action", from: "A", to: "M", cmdKey: "g", text: "g 1 1 0 0 18 blockTime=120 (遮擋測試回應)" },
+            { type: "rect_end" }
+        ];
+
+        let activeCommandKey = null;
+        let expandedGroups = new Set();
+        window.actionMap = {};
+        window.scenarioMessages = [];
+        window.scenarioDirections = [];
+
+        function getCircled(n) {
+            if (n >= 1 && n <= 20) return String.fromCharCode(0x245F + n);
+            return n.toString();
+        }
+        
+        function generateMermaid() {
+            let mermaidStr = "sequenceDiagram\n    autonumber\n    participant M as Modem (數據機)\n    participant A as ACU (天線控制器)\n";
+            window.actionMap = {};
+            window.scenarioMessages = [];
+            window.scenarioDirections = [];
+            
+            SCENARIO_STEPS.forEach(step => {
+                if (step.type === "note") {
+                    mermaidStr += `    Note ${step.target}: ${step.text}\n`;
+                } else if (step.type === "rect_start") {
+                    mermaidStr += `    rect ${step.color}\n`;
+                } else if (step.type === "rect_end") {
+                    mermaidStr += `    end\n`;
+                } else if (step.type === "loop_start") {
+                    mermaidStr += `    loop ${step.text}\n`;
+                } else if (step.type === "loop_end") {
+                    mermaidStr += `    end\n`;
+                } else if (step.type === "action") {
+                    const fullText = `${step.text}`;
+                    mermaidStr += `    ${step.from}->>${step.to}: ${fullText}\n`;
+                    
+                    window.scenarioMessages.push(fullText);
+                    window.scenarioDirections.push(step.from === "M");
+                    window.actionMap[fullText] = { type: 'detail', cmdKey: step.cmdKey, text: step.text };
+                } else if (step.type === "expandable") {
+                    const isExpanded = expandedGroups.has(step.id);
+                    const icon = isExpanded ? "▼" : "▶";
+                    const summaryText = `${icon} ${step.summary}`;
+                    
+                    if (isExpanded) {
+                        mermaidStr += `    Note over M,A: ${summaryText}\n`;
+                        window.actionMap[summaryText] = { type: 'toggle', id: step.id };
+                        
+                        step.children.forEach(child => {
+                            const childText = `${child.text}`;
+                            mermaidStr += `    ${child.from}->>${child.to}: ${childText}\n`;
+                            
+                            window.scenarioMessages.push(childText);
+                            window.scenarioDirections.push(child.from === "M");
+                            window.actionMap[childText] = { type: 'detail', cmdKey: child.cmdKey, text: child.text };
+                        });
+                    } else {
+                        mermaidStr += `    ${step.from}->>${step.to}: ${summaryText}\n`;
+                        window.scenarioMessages.push(summaryText);
+                        window.scenarioDirections.push(step.from === "M");
+                        window.actionMap[summaryText] = { type: 'toggle', id: step.id };
+                    }
+                }
+            });
+            
+            return mermaidStr;
+        }
+
+        function cleanUsageText(md) {
+            if (!md) return '';
+            return md.replace(/^[*s+-]+/, '').replace(/[*_`#]/g, '').trim();
+        }
+
+        function renderCommandCards() {
+            // 清除搜尋框與無結果提示，還原分組列表與標頭的顯示狀態
+            const searchInput = document.getElementById('command-search');
+            if (searchInput) searchInput.value = '';
+            const noResults = document.getElementById('no-results');
+            if (noResults) noResults.classList.add('hidden');
+
+            const mToAList = document.getElementById('m-to-a-list');
+            const aToMList = document.getElementById('a-to-m-list');
+            
+            if (mToAList) {
+                mToAList.classList.remove('hidden');
+                if (mToAList.previousElementSibling) mToAList.previousElementSibling.classList.remove('hidden');
+            }
+            if (aToMList) {
+                aToMList.classList.remove('hidden');
+                if (aToMList.previousElementSibling) aToMList.previousElementSibling.classList.remove('hidden');
+            }
+
+            mToAList.innerHTML = '';
+            aToMList.innerHTML = '';
+
+            Object.keys(DICTIONARY_DATA).sort().forEach(key => {
+                const data = DICTIONARY_DATA[key];
+                const isMtoA = key === key.toUpperCase();
+                
+                const card = document.createElement('div');
+                card.className = 'command-card group cursor-pointer bg-slate-900 border border-slate-800 hover:border-blue-500/50 hover:bg-slate-850 p-4 rounded-xl shadow-lg transition-all duration-300 transform hover:-translate-y-0.5 flex flex-col gap-2 relative overflow-hidden';
+                card.setAttribute('data-key', key);
+                
+                if (activeCommandKey === key) {
+                    card.classList.add('border-blue-500', 'bg-blue-950/20', 'shadow-blue-900/10', 'ring-1', 'ring-blue-500');
+                    card.classList.remove('border-slate-800', 'bg-slate-900');
+                }
+
+                const glowBg = document.createElement('div');
+                glowBg.className = 'absolute -right-4 -bottom-4 w-20 h-20 bg-blue-500/5 group-hover:bg-blue-500/10 rounded-full blur-xl transition-all';
+                card.appendChild(glowBg);
+
+                const headerDiv = document.createElement('div');
+                headerDiv.className = 'flex items-center justify-between z-10';
+                
+                const keySpan = document.createElement('span');
+                keySpan.className = `text-2xl font-black ${isMtoA ? 'text-blue-400 group-hover:text-blue-300' : 'text-emerald-400 group-hover:text-emerald-300'} transition-colors`;
+                keySpan.textContent = key;
+                headerDiv.appendChild(keySpan);
+
+                const directionSpan = document.createElement('span');
+                directionSpan.className = `text-[9px] font-bold px-1.5 py-0.5 rounded ${isMtoA ? 'bg-blue-900/20 text-blue-400 border border-blue-500/10' : 'bg-emerald-900/20 text-emerald-400 border border-emerald-500/10'}`;
+                directionSpan.textContent = isMtoA ? 'M -> A' : 'A -> M';
+                headerDiv.appendChild(directionSpan);
+
+                card.appendChild(headerDiv);
+
+                const bodyDiv = document.createElement('div');
+                bodyDiv.className = 'flex flex-col z-10';
+
+                const titleSpan = document.createElement('span');
+                titleSpan.className = 'text-xs font-bold text-slate-200 group-hover:text-white transition-colors';
+                titleSpan.textContent = data.title;
+                bodyDiv.appendChild(titleSpan);
+
+                const descSpan = document.createElement('span');
+                descSpan.className = 'text-[11px] text-slate-400 group-hover:text-slate-300 line-clamp-2 transition-colors mt-1 leading-normal';
+                descSpan.textContent = cleanUsageText(data.usage);
+                bodyDiv.appendChild(descSpan);
+
+                card.appendChild(bodyDiv);
+
+                card.addEventListener('click', () => {
+                    showDetails(key);
+                });
+
+                if (isMtoA) {
+                    mToAList.appendChild(card);
+                } else {
+                    aToMList.appendChild(card);
+                }
+            });
+        }
+
+        function highlightActiveCard(key) {
+            activeCommandKey = key;
+            document.querySelectorAll('.command-card').forEach(card => {
+                const cardKey = card.getAttribute('data-key');
+                if (cardKey === key) {
+                    card.classList.add('border-blue-500', 'bg-blue-950/20', 'shadow-blue-900/10', 'ring-1', 'ring-blue-500');
+                    card.classList.remove('border-slate-800', 'bg-slate-900');
+                } else {
+                    card.classList.remove('border-blue-500', 'bg-blue-950/20', 'shadow-blue-900/10', 'ring-1', 'ring-blue-500');
+                    card.classList.add('border-slate-800', 'bg-slate-900');
+                }
+            });
+        }
+
+        function setupSearch() {
+            const searchInput = document.getElementById('command-search');
+            searchInput.addEventListener('input', (e) => {
+                const rawQuery = e.target.value.trim();
+                const lowerQuery = rawQuery.toLowerCase();
+                let totalVisible = 0;
+
+                // 檢查是否為單一英文字母 (A-Z 或 a-z)
+                const isSingleLetter = /^[a-zA-Z]$/.test(rawQuery);
+
+                document.querySelectorAll('.command-card').forEach(card => {
+                    const cardKey = card.getAttribute('data-key'); // 'A' 或 'a'
+                    const data = DICTIONARY_DATA[cardKey];
+                    const title = data.title.toLowerCase();
+                    const usage = data.usage.toLowerCase();
+
+                    let isMatch = false;
+                    if (isSingleLetter) {
+                        // 單字元精確搜尋：區分大小寫，只出現該對應指令
+                        isMatch = (cardKey === rawQuery);
+                    } else {
+                        // 詞彙模糊搜尋：不區分大小寫
+                        isMatch = (cardKey.toLowerCase().includes(lowerQuery) || title.includes(lowerQuery) || usage.includes(lowerQuery));
+                    }
+
+                    if (isMatch) {
+                        card.style.display = 'flex';
+                        totalVisible++;
+                    } else {
+                        card.style.display = 'none';
+                    }
+                });
+
+                const noResults = document.getElementById('no-results');
+                if (totalVisible === 0) {
+                    noResults.classList.remove('hidden');
+                } else {
+                    noResults.classList.add('hidden');
+                }
+
+                const mToAList = document.getElementById('m-to-a-list');
+                const aToMList = document.getElementById('a-to-m-list');
+                const mToAHeader = mToAList.previousElementSibling;
+                const aToMHeader = aToMList.previousElementSibling;
+
+                const mToAVisible = Array.from(mToAList.children).some(child => child.style.display !== 'none');
+                const aToMVisible = Array.from(aToMList.children).some(child => child.style.display !== 'none');
+
+                if (mToAVisible) {
+                    mToAHeader.classList.remove('hidden');
+                    mToAList.classList.remove('hidden');
+                } else {
+                    mToAHeader.classList.add('hidden');
+                    mToAList.classList.add('hidden');
+                }
+
+                if (aToMVisible) {
+                    aToMHeader.classList.remove('hidden');
+                    aToMList.classList.remove('hidden');
+                } else {
+                    aToMHeader.classList.add('hidden');
+                    aToMList.classList.add('hidden');
+                }
+            });
+        }
+
+        function switchViewMode(mode) {
+            const btnList = document.getElementById('btn-list-mode');
+            const btnChart = document.getElementById('btn-chart-mode');
+            const listView = document.getElementById('list-view-container');
+            const chartView = document.getElementById('chart-view-container');
+            const scenarioSelect = document.getElementById('scenario-select-container');
+
+            if (mode === 'list') {
+                btnList.className = 'px-4 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 text-white bg-blue-600 shadow-md';
+                btnChart.className = 'px-4 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 text-slate-400 hover:text-white hover:bg-slate-900/50';
+                listView.classList.remove('hidden');
+                chartView.classList.add('hidden');
+                scenarioSelect.classList.add('hidden');
+                renderCommandCards();
+            } else {
+                btnChart.className = 'px-4 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 text-white bg-blue-600 shadow-md';
+                btnList.className = 'px-4 py-1.5 rounded-lg text-xs font-bold transition-all duration-200 text-slate-400 hover:text-white hover:bg-slate-900/50';
+                chartView.classList.remove('hidden');
+                listView.classList.add('hidden');
+                scenarioSelect.classList.add('hidden');
+
+                const currentScenario = document.getElementById('scenario-select').value;
+                renderDiagram(currentScenario);
+            }
+        }
+
+        async function init() {
+            try {
+                mermaid.initialize({ 
+                    startOnLoad: false, 
+                    theme: 'dark',
+                    securityLevel: 'loose',
+                    sequence: {
+                        mirrorActors: false,
+                        bottomMargin: 30,
+                        rightMargin: 10,
+                        messageFontSize: 14
+                    }
+                });
+
+                document.getElementById('scenario-select').addEventListener('change', (e) => {
+                    renderDiagram(e.target.value);
+                });
+
+                renderCommandCards();
+                setupSearch();
+
+                document.getElementById('btn-list-mode').addEventListener('click', () => switchViewMode('list'));
+                document.getElementById('btn-chart-mode').addEventListener('click', () => switchViewMode('chart'));
+                
+                setTimeout(() => {
+                    document.getElementById('status-mask').style.opacity = '0';
+                    setTimeout(() => document.getElementById('status-mask').classList.add('hidden'), 500);
+                }, 600);
+
+            } catch (err) {
+                console.error("Initialization failed:", err);
+                document.getElementById('status-spinner').classList.add('hidden');
+                document.getElementById('status-text').innerHTML = "網頁啟動失敗，請確認網路連線。";
+            }
+        }
+
+        async function renderDiagram() {
+            const container = document.getElementById('mermaid-container');
+            
+            // 記住當前的捲動位置和容器高度，避免重新渲染時畫面閃爍跳動
+            const scrollY = window.scrollY;
+            const scrollX = window.scrollX;
+            const chartView = document.getElementById('chart-view-container');
+            const viewScrollLeft = chartView ? chartView.scrollLeft : 0;
+            const viewScrollTop = chartView ? chartView.scrollTop : 0;
+            const oldHeight = container.getBoundingClientRect().height;
+            if (oldHeight > 0) {
+                container.style.minHeight = oldHeight + 'px';
+            }
+
+            const rawScenario = generateMermaid();
+            
+            container.innerHTML = '';
+            const mermaidDiv = document.createElement('div');
+            mermaidDiv.className = 'mermaid';
+            mermaidDiv.textContent = rawScenario;
+            container.appendChild(mermaidDiv);
+            
+            try {
+                await mermaid.run({ nodes: [mermaidDiv] });
+            } catch (err) {
+                console.error("Mermaid parsing error:", err);
+            }
+            
+            // 恢復原本的狀態
+            container.style.minHeight = '';
+            window.scrollTo(scrollX, scrollY);
+            if (chartView) {
+                chartView.scrollLeft = viewScrollLeft;
+                chartView.scrollTop = viewScrollTop;
+            }
+            
+            attachEvents();
+
+            if (activeCommandKey) {
+                const texts = Array.from(document.querySelectorAll('text.messageText'));
+                const lines = Array.from(document.querySelectorAll('path.messageLine0, path.messageLine1, line.messageLine0, line.messageLine1'));
+                
+                let targetIndex = -1;
+                for (let i = 0; i < texts.length; i++) {
+                    let text = texts[i].textContent.trim();
+                    let fullTextWithPrefix = (window.scenarioMessages && window.scenarioMessages[i]) ? window.scenarioMessages[i] : text;
+                    
+                    const action = window.actionMap[fullTextWithPrefix];
+                    if (action && action.type === 'detail' && (activeCommandKey === action.cmdKey)) {
+                        targetIndex = i;
+                        break;
+                    }
+                }
+
+                if (targetIndex !== -1 && lines[targetIndex]) {
+                    const assocLine = lines[targetIndex];
+                    const isMtoA = window.scenarioDirections[targetIndex];
+                    if (isMtoA) {
+                        assocLine.classList.add('active-flow-line-right');
+                        texts[targetIndex].classList.add('active-text-right');
+                    } else {
+                        assocLine.classList.add('active-flow-line-left');
+                        texts[targetIndex].classList.add('active-text-left');
+                    }
+                    applyActiveMarker(assocLine, isMtoA);
+                }
+            }
+        }
+
+        function applyActiveMarker(assocLine, isMtoA) {
+            const currentMarker = assocLine.getAttribute('marker-end');
+            if (currentMarker && !assocLine.dataset.origMarker) {
+                assocLine.dataset.origMarker = currentMarker;
+            }
+            if (isMtoA) {
+                assocLine.setAttribute('marker-end', 'url(#arrowhead-active-right)');
+            } else {
+                assocLine.setAttribute('marker-end', 'url(#arrowhead-active-left)');
+            }
+        }
+
+        function attachEvents() {
+            const tooltip = document.getElementById('tooltip');
+            const tooltipText = document.getElementById('tooltip-text');
+            
+            const texts = Array.from(document.querySelectorAll('text.messageText'));
+            const lines = Array.from(document.querySelectorAll('path.messageLine0, path.messageLine1, line.messageLine0, line.messageLine1'));
+
+            // Inject Custom Arrowheads if not present
+            const svg = document.querySelector('.mermaid svg');
+            if (svg && !document.getElementById('arrowhead-active-right')) {
+                const defs = svg.querySelector('defs') || document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+                if (!svg.querySelector('defs')) svg.insertBefore(defs, svg.firstChild);
+                
+                const markerRight = document.createElementNS('http://www.w3.org/2000/svg', 'marker');
+                markerRight.setAttribute('id', 'arrowhead-active-right');
+                markerRight.setAttribute('viewBox', '0 0 10 10');
+                markerRight.setAttribute('refX', '9');
+                markerRight.setAttribute('refY', '5');
+                markerRight.setAttribute('markerUnits', 'strokeWidth');
+                markerRight.setAttribute('markerWidth', '8');
+                markerRight.setAttribute('markerHeight', '6');
+                markerRight.setAttribute('orient', 'auto');
+                markerRight.innerHTML = '<path d="M 0 0 L 10 5 L 0 10 z" class="active-arrow-right" style="fill: #38bdf8;" />';
+                defs.appendChild(markerRight);
+
+                const markerLeft = document.createElementNS('http://www.w3.org/2000/svg', 'marker');
+                markerLeft.setAttribute('id', 'arrowhead-active-left');
+                markerLeft.setAttribute('viewBox', '0 0 10 10');
+                markerLeft.setAttribute('refX', '9');
+                markerLeft.setAttribute('refY', '5');
+                markerLeft.setAttribute('markerUnits', 'strokeWidth');
+                markerLeft.setAttribute('markerWidth', '8');
+                markerLeft.setAttribute('markerHeight', '6');
+                markerLeft.setAttribute('orient', 'auto');
+                markerLeft.innerHTML = '<path d="M 0 0 L 10 5 L 0 10 z" class="active-arrow-left" style="fill: #10b981;" />';
+                defs.appendChild(markerLeft);
+            }
+
+            texts.forEach((el, index) => {
+                const text = el.textContent.trim();
+                const fullText = (window.scenarioMessages && window.scenarioMessages[index]) ? window.scenarioMessages[index] : text;
+                
+                const action = window.actionMap[fullText];
+                const assocLine = lines[index];
+                
+                if (!action) return;
+
+                if (action.type === 'toggle') {
+                    el.style.cursor = 'pointer';
+                    el.addEventListener('mouseenter', (e) => {
+                        tooltip.style.display = 'block';
+                        tooltip.style.left = e.clientX + 'px';
+                        tooltip.style.top = (e.clientY - 20) + 'px';
+                        tooltip.className = "fixed hidden bg-slate-900 text-slate-50 px-4 py-3 rounded-xl shadow-[0_0_30px_rgba(255,255,255,0.1)] z-50 pointer-events-none transform -translate-x-1/2 -translate-y-full mb-3 border-2 border-slate-600 transition-all backdrop-blur-md bg-slate-900/95";
+                        
+                        const isExpanded = expandedGroups.has(action.id);
+                        tooltipText.innerHTML = `
+                            <div class="font-bold text-[12px] text-slate-300">
+                                💡 點擊即可${isExpanded ? '縮合' : '展開'}細部指令流程
+                            </div>
+                        `;
+                        
+                        if (assocLine) {
+                            assocLine.classList.add('hover-flow-line-right');
+                        }
+                        el.classList.add('hover-text-right');
+                    });
+                    
+                    el.addEventListener('mousemove', (e) => {
+                        tooltip.style.left = e.clientX + 'px';
+                        tooltip.style.top = (e.clientY - 20) + 'px';
+                    });
+                    
+                    el.addEventListener('mouseleave', () => {
+                        tooltip.style.display = 'none';
+                        if (assocLine) assocLine.classList.remove('hover-flow-line-right');
+                        el.classList.remove('hover-text-right');
+                    });
+                    
+                    el.addEventListener('click', () => {
+                        if (expandedGroups.has(action.id)) {
+                            expandedGroups.delete(action.id);
+                        } else {
+                            expandedGroups.add(action.id);
+                        }
+                        renderDiagram();
+                    });
+                } else if (action.type === 'detail') {
+                    const cmdKey = action.cmdKey;
+                    const hasDict = !!DICTIONARY_DATA[cmdKey];
+                    
+                    if (hasDict) {
+                        el.style.cursor = 'pointer';
+                        el.addEventListener('mouseenter', (e) => {
+                            tooltip.style.display = 'block';
+                            tooltip.style.left = e.clientX + 'px';
+                            tooltip.style.top = (e.clientY - 20) + 'px';
+                            
+                            const isMtoA = window.scenarioDirections[index];
+                            if (isMtoA) {
+                                tooltip.className = "fixed hidden bg-slate-900 text-blue-50 px-4 py-3 rounded-xl shadow-[0_0_30px_rgba(56,189,248,0.35)] z-50 pointer-events-none transform -translate-x-1/2 -translate-y-full mb-3 border-2 border-blue-500/80 transition-all backdrop-blur-md bg-slate-900/95";
+                            } else {
+                                tooltip.className = "fixed hidden bg-slate-900 text-emerald-50 px-4 py-3 rounded-xl shadow-[0_0_30px_rgba(16,185,129,0.35)] z-50 pointer-events-none transform -translate-x-1/2 -translate-y-full mb-3 border-2 border-emerald-500/80 transition-all backdrop-blur-md bg-slate-900/95";
+                            }
+                            
+                            const colorClass = isMtoA ? "text-blue-300" : "text-emerald-300";
+                            tooltipText.innerHTML = `
+                                <div class="mb-1.5 ${colorClass} font-mono text-[12px] break-all max-w-[350px] border-b border-slate-700 pb-1.5 leading-relaxed tracking-wide">${action.text}</div>
+                                <div class="mt-1 flex items-center gap-1.5 text-xs">
+                                    <span class="font-black ${isMtoA ? 'text-blue-400' : 'text-emerald-400'}">${cmdKey}</span>
+                                    <span class="text-slate-300 font-medium">${DICTIONARY_DATA[cmdKey].title}</span>
+                                </div>
+                            `;
+                            
+                            if (assocLine) {
+                                if (isMtoA) assocLine.classList.add('hover-flow-line-right');
+                                else assocLine.classList.add('hover-flow-line-left');
+                            }
+                            
+                            if (isMtoA) el.classList.add('hover-text-right');
+                            else el.classList.add('hover-text-left');
+                        });
+
+                        el.addEventListener('mousemove', (e) => {
+                            tooltip.style.left = e.clientX + 'px';
+                            tooltip.style.top = (e.clientY - 20) + 'px';
+                        });
+
+                        el.addEventListener('mouseleave', () => {
+                            tooltip.style.display = 'none';
+                            if (assocLine) {
+                                assocLine.classList.remove('hover-flow-line-right', 'hover-flow-line-left');
+                            }
+                            el.classList.remove('hover-text-right', 'hover-text-left');
+                        });
+
+                        el.addEventListener('click', () => {
+                            showDetails(cmdKey);
+                            
+                            lines.forEach(l => {
+                                l.classList.remove('active-flow-line-right', 'active-flow-line-left');
+                                if (l.dataset.origMarker) {
+                                    l.setAttribute('marker-end', l.dataset.origMarker);
+                                }
+                            });
+                            texts.forEach(t => t.classList.remove('active-text-right', 'active-text-left'));
+                            
+                            if (assocLine) {
+                                const isMtoA = window.scenarioDirections[index];
+                                if (isMtoA) {
+                                    assocLine.classList.add('active-flow-line-right');
+                                    el.classList.add('active-text-right');
+                                } else {
+                                    assocLine.classList.add('active-flow-line-left');
+                                    el.classList.add('active-text-left');
+                                }
+                                applyActiveMarker(assocLine, isMtoA);
+                            }
+                        });
+                    }
+                }
+            });
+
+            // 為 Note 加上點擊事件 (展開後的標題會變成 Note)
+            document.querySelectorAll('text.noteText').forEach(noteEl => {
+                const text = noteEl.textContent.trim();
+                const action = window.actionMap[text];
+                if (action && action.type === 'toggle') {
+                    const clickableEl = noteEl.closest('g') || noteEl;
+                    clickableEl.style.cursor = 'pointer';
+                    
+                    clickableEl.addEventListener('mouseenter', (e) => {
+                        tooltip.style.display = 'block';
+                        tooltip.className = "fixed hidden bg-slate-900 text-slate-50 px-4 py-3 rounded-xl shadow-[0_0_30px_rgba(255,255,255,0.1)] z-50 pointer-events-none transform -translate-x-1/2 -translate-y-full mb-3 border-2 border-slate-600 transition-all backdrop-blur-md bg-slate-900/95";
+                        tooltipText.innerHTML = `<div class="font-bold text-[12px] text-slate-300">💡 點擊即可縮合細部指令流程</div>`;
+                    });
+                    
+                    clickableEl.addEventListener('mousemove', (e) => {
+                        tooltip.style.left = e.clientX + 'px';
+                        tooltip.style.top = (e.clientY - 20) + 'px';
+                    });
+                    
+                    clickableEl.addEventListener('mouseleave', () => {
+                        tooltip.style.display = 'none';
+                    });
+                    
+                    clickableEl.addEventListener('click', () => {
+                        expandedGroups.delete(action.id);
+                        renderDiagram();
+                    });
+                }
+            });
+        }
+
+        function showExTooltip(e, el) {
+            const tip = document.getElementById('example-tooltip');
+            document.getElementById('et-title').textContent = el.dataset.title || '';
+            document.getElementById('et-desc').innerHTML = el.dataset.desc || '';
+            tip.style.display = 'block';
+            tip.style.left = e.clientX + 'px';
+            tip.style.top = (e.clientY - 15) + 'px';
+        }
+        function moveExTooltip(e) {
+            const tip = document.getElementById('example-tooltip');
+            tip.style.left = e.clientX + 'px';
+            tip.style.top = (e.clientY - 15) + 'px';
+        }
+        function hideExTooltip() {
+            document.getElementById('example-tooltip').style.display = 'none';
+        }
+
+        function showDetails(key) {
+            activeCommandKey = key;
+
+            // 指令的處理：需確保把隱藏的區塊重啟
+            const existingExampleDiv = document.getElementById('detail-examples');
+            if (existingExampleDiv && existingExampleDiv.parentNode) {
+                existingExampleDiv.parentNode.classList.remove('hidden');
+            }
+
+            let data = DICTIONARY_DATA[key];
+            
+            // 針對 ACU 回應指令 (小寫) 共用 Modem 請求指令 (大寫) 的說明
+            const sharedDocs = { 'i': 'I', 'v': 'V', 'r': 'R' };
+            if (!data && sharedDocs[key]) {
+                data = DICTIONARY_DATA[sharedDocs[key]];
+            }
+
+            if (!data) return;
+
+            highlightActiveCard(key);
+
+            document.getElementById('welcome-msg').classList.add('hidden');
+            const pane = document.getElementById('details-pane');
+            pane.classList.remove('hidden');
+            
+            document.getElementById('sidebar').scrollTop = 0;
+
+            const isMtoA = key === key.toUpperCase();
+            
+            // 動態切換右側面板的強調色 (Modem to ACU 藍色，ACU to Modem 綠色)
+            const titleColorClass = isMtoA ? 'text-blue-500' : 'text-emerald-400';
+            document.getElementById('detail-title').innerHTML = `<span class="${titleColorClass} font-black">${key}</span> ${data.title}`;
+            
+            const tagContainer = document.getElementById('detail-tag-container');
+            const tagLine = document.getElementById('detail-tag-line');
+            const usageDot = document.getElementById('detail-usage-dot');
+
+            if (isMtoA) {
+                if (tagContainer) tagContainer.className = "flex items-center gap-3 text-blue-500 mb-3 font-black tracking-widest text-[11px]";
+                if (tagLine) tagLine.className = "w-10 h-[2px] bg-blue-500";
+                if (usageDot) usageDot.className = "w-2 h-2 bg-blue-500 rounded-full shadow-[0_0_8px_rgba(59,130,246,0.5)]";
+            } else {
+                if (tagContainer) tagContainer.className = "flex items-center gap-3 text-emerald-400 mb-3 font-black tracking-widest text-[11px]";
+                if (tagLine) tagLine.className = "w-10 h-[2px] bg-emerald-500";
+                if (usageDot) usageDot.className = "w-2 h-2 bg-emerald-500 rounded-full shadow-[0_0_8px_rgba(16,185,129,0.5)]";
+            }
+
+            document.getElementById('detail-usage').innerHTML = marked.parse(data.usage);
+            
+            const suggestDiv = document.getElementById('detail-suggestions');
+            if (data.suggestions && data.suggestions.trim()) {
+                document.getElementById('suggest-section').classList.remove('hidden');
+                suggestDiv.innerHTML = marked.parse(data.suggestions);
+            } else {
+                document.getElementById('suggest-section').classList.add('hidden');
+            }
+
+            const paramDiv = document.getElementById('detail-parameters');
+            if (data.parameters_raw && data.parameters_raw.trim()) {
+                document.getElementById('parameters-section').classList.remove('hidden');
+                paramDiv.innerHTML = marked.parse(data.parameters_raw);
+            } else {
+                document.getElementById('parameters-section').classList.add('hidden');
+            }
+
+            const exampleDiv = document.getElementById('detail-examples');
+            exampleDiv.innerHTML = '';
+            data.examples.forEach(ex => {
+                const code = document.createElement('div');
+                code.className = 'mono bg-black/40 p-4 rounded-xl text-cyan-400 text-sm border border-cyan-900/30 shadow-lg';
+                
+                let commentIndex = ex.indexOf('#');
+                let mainPart = commentIndex !== -1 ? ex.substring(0, commentIndex).trim() : ex.trim();
+                let commentPart = commentIndex !== -1 ? ex.substring(commentIndex).trim() : '';
+
+                const tokens = mainPart.split(/\s+/);
+                const cmd = tokens[0];
+
+                let cmdTitle = `${cmd} (${data.title})`;
+                let cmdDesc = "";
+                let firstLine = "";
+                if (data.usage) {
+                    const lines = data.usage.split('\n');
+                    for (let line of lines) {
+                        let clean = line.replace(/^[ \t]*[-\*\+]\s+/, '').replace(/^[ \t]*\d+\.\s+/, '').trim();
+                        if (clean) {
+                            firstLine = clean;
+                            break;
+                        }
+                    }
+                }
+                cmdDesc = firstLine;
+
+                if (tokens.length === 1) {
+                    if (cmd === 'I') {
+                        cmdDesc = "<strong>【無參數用法 (請求)】</strong>: 向天線端發送請求，要求天線端回報其身份資訊 (回傳小寫 <code>i</code> 指令)。";
+                    } else if (cmd === 'V') {
+                        cmdDesc = "<strong>【無參數用法 (請求)】</strong>: 向天線端發送請求，要求天線端宣告其支援的 OpenAMIP 指令集 (回傳小寫 <code>v</code> 指令)。";
+                    } else if (cmd === 'F') {
+                        cmdDesc = "<strong>【無參數用法】</strong>: 立即執行衛星搜尋。指示天線使用先前配置的參數開始尋找並鎖定衛星。";
+                    } else if (cmd === 'G') {
+                        cmdDesc = "<strong>【無參數用法】</strong>: 虛擬指向校驗。指示天線評估配置的指向是否有效 (如是否被遮擋)，天線不會產生實際動作。";
+                    } else {
+                        cmdDesc = "<strong>【無參數用法】</strong>: " + cmdDesc;
+                    }
+                } else {
+                    cmdDesc = "<strong>【指令用途】</strong>: " + cmdDesc;
+                }
+
+                const safeCmdTitle = cmdTitle.replace(/"/g, '&quot;');
+                const safeCmdDesc = cmdDesc.replace(/"/g, '&quot;');
+                
+                let htmlTokens = [`<span class="cursor-help text-cyan-300 font-bold border-b border-dashed border-cyan-400/50 hover:text-cyan-400 hover:border-cyan-400 transition-colors" data-title="${safeCmdTitle}" data-desc="${safeCmdDesc}" onmouseenter="showExTooltip(event, this)" onmousemove="moveExTooltip(event)" onmouseleave="hideExTooltip()">${cmd}</span>`]; 
+
+                for (let i = 1; i < tokens.length; i++) {
+                    const token = tokens[i];
+                    let title = '';
+                    let desc = '';
+                    let matchFound = false;
+
+                    if (token.includes('=')) {
+                        const keyName = token.split('=')[0];
+                        if (data.parsed_params && data.parsed_params.kv && data.parsed_params.kv[keyName]) {
+                            title = keyName;
+                            desc = data.parsed_params.kv[keyName];
+                            matchFound = true;
+                        } else if (keyName.includes(':')) {
+                            title = "<vendorname>:<keyname>";
+                            desc = "(kv-pair) [選填]: 廠商自定義擴充參數。";
+                            matchFound = true;
+                        }
+                    } else {
+                        const posIndex = i - 1;
+                        if (key === 'O' && posIndex >= 0) {
+                            title = "tle_string";
+                            desc = "(string) [必填]: TLE 字串的組成部分。";
+                            matchFound = true;
+                        } else if (data.parsed_params && data.parsed_params.positional && data.parsed_params.positional.length > posIndex) {
+                            const paramDef = data.parsed_params.positional[posIndex];
+                            title = paramDef.name;
+                            desc = paramDef.desc;
+                            matchFound = true;
+                        }
+                    }
+
+                    if (matchFound) {
+                        const safeTitle = title.replace(/"/g, '&quot;');
+                        const safeDesc = desc.replace(/"/g, '&quot;');
+                        htmlTokens.push(`<span class="cursor-help text-blue-300 border-b border-dashed border-blue-400/50 hover:text-blue-400 hover:border-blue-400 transition-colors" data-title="${safeTitle}" data-desc="${safeDesc}" onmouseenter="showExTooltip(event, this)" onmousemove="moveExTooltip(event)" onmouseleave="hideExTooltip()">${token}</span>`);
+                    } else {
+                        htmlTokens.push(`<span>${token}</span>`);
+                    }
+                }
+
+                let finalHtml = htmlTokens.join(' ');
+                if (commentPart) {
+                    finalHtml += ` <span class="text-slate-500 italic">${commentPart}</span>`;
+                }
+                
+                code.innerHTML = finalHtml;
+                exampleDiv.appendChild(code);
+            });
+        }
+
+        window.onload = init;
+    </script>
+
+    <!-- Example Tooltip (浮動提示) -->
+    <div id="example-tooltip" class="fixed hidden bg-slate-800 text-slate-200 p-3 rounded-lg shadow-[0_10px_40px_rgba(0,0,0,0.8)] z-[100] pointer-events-none transform -translate-x-1/2 -translate-y-full mb-2 w-max max-w-[250px] border border-slate-600 break-words whitespace-normal font-sans tracking-wide leading-relaxed">
+        <span id="et-title" class="text-blue-400 font-bold block mb-1.5 border-b border-slate-700 pb-1"></span>
+        <span id="et-desc"></span>
+    </div>
+
+</body>
+</html>
